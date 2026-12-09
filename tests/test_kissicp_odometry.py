@@ -71,14 +71,14 @@ def test_deskew_time_column_is_named():
     np.testing.assert_allclose(seen["t"], pc[:, 4], rtol=1e-6)
 
 
-def test_deskew_without_time_column_is_refused():
-    """Friction F-17, cas concrets 2026-12-09: column 3 was taken for the time,
-    the intensity of an (x, y, z, intensity, t) cloud."""
-    with pytest.raises(ValueError, match="time_column"):
-        KissICPOdometry(deskew=True)
-
-
 def test_deskew_time_column_out_of_range_is_refused():
     proc = KissICPOdometry(deskew=True, time_column=4)
     with pytest.raises(ValueError, match="out of range"):
         proc(_sample(np.zeros((10, 4))))
+
+
+def test_deskew_without_time_column_still_reads_column_3_with_a_warning():
+    """Review 2026-12-09, relecture: 0.4.x must not break callers of 0.4.0."""
+    with pytest.warns(FutureWarning, match="time_column"):
+        proc = KissICPOdometry(deskew=True)
+    assert proc._time_column == 3

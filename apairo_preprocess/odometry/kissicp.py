@@ -21,6 +21,7 @@ Typical usage::
 
 from __future__ import annotations
 
+import warnings
 from typing import ClassVar
 
 import numpy as np
@@ -79,11 +80,15 @@ class KissICPOdometry(FramePreprocessor):
         if output_key is not None:
             self.output_key = output_key
         if deskew and time_column is None:
-            raise ValueError(
-                "deskew=True needs time_column=, the column of the lidar "
-                "channel that holds the per-point time (e.g. 4 for x, y, z, "
-                "intensity, t)."
+            warnings.warn(
+                "deskew=True without time_column= reads column 3 as the "
+                "per-point time, which is the intensity of an (x, y, z, "
+                "intensity, t) cloud. Name the column (time_column=); the "
+                "default will be removed in 0.5.",
+                FutureWarning,
+                stacklevel=2,
             )
+            time_column = 3
         if not _KISS_OK:
             raise ImportError("kiss-icp is required for KissICPOdometry.  pip install kiss-icp")
         cfg = KISSConfig()
