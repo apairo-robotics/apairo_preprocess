@@ -112,10 +112,8 @@ def test_bare_k_without_image_size_rejected():
 
 
 def test_unsupported_distortion_model_rejected():
-    cam = CameraIntrinsics(
-        K=K, distortion=np.ones(8), model="rational_polynomial", width=100, height=100
-    )
-    with pytest.raises(ValueError):
+    cam = CameraIntrinsics(K=K, distortion=np.ones(4), model="kannala", width=100, height=100)
+    with pytest.raises(ValueError, match="plumb_bob"):
         LidarCameraProjection(intrinsics=cam, extrinsics=IDENTITY)
 
 
@@ -240,3 +238,67 @@ def test_point_just_inside_far_edge_is_kept_on_last_pixel():
 def test_point_exactly_on_far_edge_is_nan():
     uv = _project([[0.5, 0.0, 1.0]])  # u == width exactly: outside [0, W)
     assert np.isnan(uv[0]).all()
+
+
+# ------------------------------------------------------------------
+# Distortion models (Friction F-20, cas concrets 2026-12-09)
+# ------------------------------------------------------------------
+
+_PT = np.array([[0.2, 0.1, 1.0]])
+
+
+def _cam(model, d):
+    return CameraIntrinsics(K=K, distortion=np.asarray(d, float), model=model, width=100, height=100)
+
+
+def test_pinhole_with_zero_coefficients_accepted():
+    """Friction F-20, cas concrets 2026-12-09: pinhole + D of zeros is refused."""
+    for d in ([], np.zeros(8)):
+        uv = _project(_PT, intrinsics=_cam("pinhole", d))
+        ref = _project(_PT)
+        np.testing.assert_allclose(uv, ref)
+
+
+def test_pinhole_with_nonzero_coefficients_rejected():
+    with pytest.raises(ValueError, match="pinhole"):
+        LidarCameraProjection(intrinsics=_cam("pinhole", [0.1, 0, 0, 0]), extrinsics=IDENTITY)
+
+
+@pytest.mark.parametrize("model", ["plumb_bob", "rational_polynomial"])
+def test_eight_coefficients_follow_opencv_rational_model(model):
+    """Friction F-20, cas concrets 2026-12-09: 8 coefficients are refused."""
+    d = np.array([0.05, -0.02, 0.001, -0.002, 0.01, 0.03, -0.01, 0.005])
+    uv = _project(_PT, intrinsics=_cam(model, d))
+    x, y = _PT[0, 0], _PT[0, 1]
+    r2 = x * x + y * y
+    k1, k2, p1, p2, k3, k4, k5, k6 = d
+    rad = (1 + k1 * r2 + k2 * r2**2 + k3 * r2**3) / (1 + k4 * r2 + k5 * r2**2 + k6 * r2**3)
+    xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
+    yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
+    np.testing.assert_allclose(uv[0, :2], [100 * xd + 50, 100 * yd + 50], rtol=1e-5)
+
+
+def test_equidistant_follows_opencv_fisheye_model():
+    """Friction F-20, cas concrets 2026-12-09: equidistant is refused."""
+    d = np.array([-0.0385, -0.0064, 0.0061, -0.0024])
+    uv = _project(_PT, intrinsics=_cam("equidistant", d))
+    r = np.hypot(0.2, 0.1)
+    th = np.arctan(r)
+    thd = th * (1 + d[0] * th**2 + d[1] * th**4 + d[2] * th**6 + d[3] * th**8)
+    np.testing.assert_allclose(uv[0, :2], [100 * 0.2 * thd / r + 50, 100 * 0.1 * thd / r + 50], rtol=1e-5)
+
+
+def test_bare_k_defaults_to_plumb_bob_and_model_can_be_explicit():
+    d = [-0.0385, -0.0064, 0.0061, -0.0024]
+    plumb = _project(_PT, distortion=d)
+    fish = _project(_PT, distortion=d, distortion_model="equidistant")
+    assert abs(plumb[0, 0] - fish[0, 0]) > 0.1
+    np.testing.assert_allclose(fish, _project(_PT, intrinsics=_cam("equidistant", d)))
+
+
+def test_unknown_model_lists_supported_ones():
+    with pytest.raises(ValueError, match="equidistant"):
+        LidarCameraProjection(
+            intrinsics=K, image_size=SIZE, extrinsics=IDENTITY,
+            distortion=[0.1, 0, 0, 0], distortion_model="kannala",
+        )
