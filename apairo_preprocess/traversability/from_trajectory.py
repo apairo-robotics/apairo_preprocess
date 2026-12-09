@@ -182,6 +182,7 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
         keys = [lidar_key, poses_key] + ([valid_key] if valid_key is not None else [])
         self.input_keys = keys
         self.sources = list(keys)
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 

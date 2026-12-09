@@ -84,6 +84,7 @@ class GroundSegmentationCSF(FramePreprocessor):
         self._rigidness = rigidness
         self.input_keys = [voxelised_key]
         self.sources = [voxelised_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 
