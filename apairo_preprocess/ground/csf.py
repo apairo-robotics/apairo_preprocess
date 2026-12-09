@@ -52,7 +52,8 @@ class GroundSegmentationCSF(FramePreprocessor):
     Runs CSF on the voxelised point cloud.  More accurate than RANSAC on
     uneven terrain; requires ``pip install CSF``.
 
-    Output labels: **0 = ground, 1 = non-ground**.
+    Output labels: **0 = ground, 1 = non-ground**; points that are not finite
+    are non-ground.
 
     Args:
         voxelised_key:    Input channel (voxelised point cloud, shape (N, D≥3)).
@@ -88,12 +89,13 @@ class GroundSegmentationCSF(FramePreprocessor):
 
     def __call__(self, sample: Sample) -> np.ndarray:
         xyz = np.asarray(sample.data[self._voxelised_key], dtype=np.float64)[:, :3]
+        finite = np.flatnonzero(np.isfinite(xyz).all(axis=1))  # CSF crashes on NaN
         ground_idx, _ = _run_csf(
-            xyz,
+            xyz[finite],
             cloth_resolution=self._cloth_resolution,
             class_threshold=self._class_threshold,
             rigidness=self._rigidness,
         )
         labels = np.ones(len(xyz), dtype=np.uint8)
-        labels[ground_idx] = 0
+        labels[finite[np.asarray(ground_idx, dtype=np.intp)]] = 0
         return labels

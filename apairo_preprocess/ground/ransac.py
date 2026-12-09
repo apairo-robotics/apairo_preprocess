@@ -90,8 +90,11 @@ class GroundSegmentationRANSAC(FramePreprocessor):
 
     def __call__(self, sample: Sample) -> np.ndarray:
         xyz = np.asarray(sample.data[self._voxelised_key], dtype=np.float64)[:, :3]
+        finite = np.isfinite(xyz).all(axis=1)
         normal, d = _ransac_plane(
-            xyz, n_iter=self._n_iter, inlier_threshold=self._inlier_threshold
+            xyz[finite], n_iter=self._n_iter, inlier_threshold=self._inlier_threshold
         )
-        dist = np.abs(xyz @ normal + d)
-        return (dist > self._inlier_threshold).astype(np.uint8)
+        with np.errstate(invalid="ignore"):
+            dist = np.abs(xyz @ normal + d)
+        # a point that is not finite is not ground
+        return (~(finite & (dist <= self._inlier_threshold))).astype(np.uint8)
