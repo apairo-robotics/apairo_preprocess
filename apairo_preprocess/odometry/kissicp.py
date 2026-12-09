@@ -48,7 +48,12 @@ class KissICPOdometry(FramePreprocessor):
         min_range:  Minimum point range kept (metres).
         voxel_size: Map voxel size (metres).  Controls both resolution and speed.
         deskew:     Enable motion deskewing.  Requires per-point timestamps in
-                    the lidar channel (4th column).
+                    the lidar channel, in column ``time_column``.
+        time_column: Column of the lidar channel holding the per-point time,
+                    used when ``deskew`` is on.  Default 3 (the 4th column).
+                    A cloud converted field by field (x, y, z, intensity, t)
+                    has its time in column 4: name it, or the intensity is
+                    taken for the time.
         output_key: Override the default output channel name ``"kissicp_poses"``.
     """
 
@@ -64,6 +69,7 @@ class KissICPOdometry(FramePreprocessor):
         min_range: float = 1.0,
         voxel_size: float = 1.0,
         deskew: bool = False,
+        time_column: int = 3,
         output_key: str | None = None,
     ) -> None:
         self._lidar_key = lidar_key
@@ -82,6 +88,7 @@ class KissICPOdometry(FramePreprocessor):
         self._config = cfg
         self._kiss = KissICP(config=cfg)
         self._deskew = deskew
+        self._time_column = int(time_column)
 
     def start_sequence(self) -> None:
         """Forget the map and the pose: the next scan is a new world origin.
@@ -95,6 +102,9 @@ class KissICPOdometry(FramePreprocessor):
     def __call__(self, sample: Sample) -> np.ndarray:
         pc = np.asarray(sample.data[self._lidar_key], dtype=np.float64)
         xyz = pc[:, :3]
-        timestamps = pc[:, 3] if self._deskew and pc.shape[1] > 3 else np.zeros(len(xyz))
+        if self._deskew and pc.shape[1] > self._time_column:
+            timestamps = pc[:, self._time_column]
+        else:
+            timestamps = np.zeros(len(xyz))
         self._kiss.register_frame(xyz, timestamps)
         return self._kiss.last_pose.copy()  # (4, 4) float64

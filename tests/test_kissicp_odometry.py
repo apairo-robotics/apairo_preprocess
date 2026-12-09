@@ -56,3 +56,16 @@ def test_deskew_reads_timestamp_column():
     pc[:, 3] = np.linspace(0.0, 0.1, 500)  # timestamps in [0, 0.1 s]
     out = proc(_sample(pc))
     assert out.shape == (4, 4)
+
+
+def test_deskew_time_column_is_named():
+    """Friction F-17, cas concrets 2026-12-09."""
+    rng = np.random.default_rng(0)
+    pc = np.column_stack([rng.uniform(-10, 10, (500, 3)), rng.uniform(0, 2000, 500),
+                          np.linspace(0, 1e8, 500)])
+    proc = KissICPOdometry(deskew=True, time_column=4)
+    seen = {}
+    original = proc._kiss.register_frame
+    proc._kiss.register_frame = lambda f, t: (seen.update(t=np.asarray(t)), original(f, t))[1]
+    proc(_sample(pc))
+    np.testing.assert_allclose(seen["t"], pc[:, 4], rtol=1e-6)
