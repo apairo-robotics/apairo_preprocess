@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import ClassVar
 
 import numpy as np
@@ -56,6 +57,16 @@ def _ransac_plane(
             best_normal = normal
             best_d = d
 
+    if best_inliers < 0 and max_angle is not None:
+        warnings.warn(
+            f"no plane within max_angle={max_angle} degrees of up_axis="
+            f"{tuple(float(u) for u in up)} was found: falling back to a plane "
+            "through the median height. Is up_axis the vertical of this cloud "
+            "(a camera optical frame is y-down: (0, -1, 0)), or the sensor "
+            "pitched by more than max_angle? Pass the right up_axis, or "
+            "max_angle=None.",
+            stacklevel=3,
+        )
     return best_normal, best_d
 
 

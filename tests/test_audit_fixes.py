@@ -380,3 +380,15 @@ def test_ransac_ground_is_not_a_wall():
     flipped = cloud * np.array([1, 1, -1], dtype=np.float32)
     labels = GroundSegmentationRANSAC(up_axis=(0, 0, -1))(Sample(data={"voxelised": flipped}))
     assert (labels[:1600] == 0).all() and (labels[wall_high] == 1).all()
+
+
+def test_ransac_warns_when_no_plane_is_within_max_angle():
+    """Review 2026-12-09, relecture: the median plane was returned in silence."""
+    from apairo_preprocess import GroundSegmentationRANSAC
+
+    g = np.linspace(-2, 2, 30)
+    floor = np.array([[x, 1.0, z] for x in g for z in g], dtype=np.float32)  # y-down frame
+    with pytest.warns(UserWarning, match="up_axis"):
+        GroundSegmentationRANSAC()(Sample(data={"voxelised": floor}))
+    labels = GroundSegmentationRANSAC(up_axis=(0, -1, 0))(Sample(data={"voxelised": floor}))
+    assert (labels == 0).all()
