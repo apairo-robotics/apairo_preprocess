@@ -79,8 +79,10 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
                                future pose, to be traversable (metres, ≤ 0).
         height_max:            Highest point height relative to that ground
                                (metres, ≥ 0).
-        pose_height:           Height of the pose frame's origin above the ground
-                               (metres). ``0`` (default) for poses given at
+        pose_height:           Height of the pose frame's origin above the ground,
+                               along the pose's own z axis (metres); the footprint
+                               and the height window are tested in each future
+                               pose's own frame, so a tilted vehicle is handled. ``0`` (default) for poses given at
                                ground level. With lidar odometry (KISS-ICP, GICP)
                                the pose is the sensor's: pass the lidar's
                                mounting height, or every ground point lies below
@@ -230,9 +232,6 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
         path = np.concatenate([[0.0], np.cumsum(np.where(broken, 0.0, dists))])
 
         if self._oriented:
-            # Yaw from each pose's own rotation matrix -- robust where the robot is
-            # nearly stationary (finite-differenced heading is noise-dominated there).
-            headings = np.arctan2(poses[:, 1, 0], poses[:, 0, 0])
             half_length = self._robot_length / 2.0
             half_width = self._robot_width / 2.0
             covering_radius = float(np.hypot(half_length, half_width))
@@ -274,6 +273,12 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
             # crosses the same spot again higher up (a ramp, a bridge, vertical
             # drift on a loop) still drove over it.
             reach = covering_radius if self._oriented else float(self._robot_radius)
+            # The tests below are made in each future pose's own frame; its z axis
+            # may lean, which moves the footprint sideways in the world XY by up to
+            # (height window) x (lean): the search radius grows by that much.
+            future_rot = poses[idx + 1 : end, :3, :3]
+            lean = float(np.max(np.hypot(future_rot[:, 0, 2], future_rot[:, 1, 2])))
+            reach += max(abs(self._height_min), abs(self._height_max)) * lean
             tree = KDTree(future_pos[:, :2])
             # workers=-1 deadlocks when called from a ThreadPoolExecutor (e.g. viewer)
             cand_lists = tree.query_ball_point(xyz_world[:, :2], r=reach)
@@ -285,18 +290,15 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
                 cand_idx = np.fromiter(
                     (c for cl in cand_lists for c in cl), dtype=np.int64, count=n_pairs
                 )
-                ddx = xyz_world[point_idx, 0] - future_pos[cand_idx, 0]
-                ddy = xyz_world[point_idx, 1] - future_pos[cand_idx, 1]
-                dz_pair = xyz_world[point_idx, 2] - future_pos[cand_idx, 2]
+                # world delta -> candidate pose's own frame (R^T d): footprint in its
+                # x/y plane, height along its z axis, whatever its attitude.
+                delta = xyz_world[point_idx] - future_pos[cand_idx]
+                local = np.einsum("pij,pi->pj", future_rot[cand_idx], delta)
+                dx, dy, dz_pair = local[:, 0], local[:, 1], local[:, 2]
                 if self._oriented:
-                    th = headings[idx + 1 : end][cand_idx]
-                    c, s = np.cos(th), np.sin(th)
-                    # world delta -> candidate pose's local frame (rotate by -heading)
-                    dx = c * ddx + s * ddy
-                    dy = -s * ddx + c * ddy
                     footprint = (np.abs(dx) <= half_length) & (np.abs(dy) <= half_width)
                 else:
-                    footprint = np.hypot(ddx, ddy) < self._robot_radius
+                    footprint = np.hypot(dx, dy) < self._robot_radius
                 inside = (
                     footprint
                     & (dz_pair >= self._height_min)
