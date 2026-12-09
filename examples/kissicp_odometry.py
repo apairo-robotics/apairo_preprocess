@@ -5,9 +5,9 @@ in the local odometry frame (first scan = identity).
 
 Usage::
 
-    python examples/kissicp_odometry.py /data/Rellis-3D/00000
-    python examples/kissicp_odometry.py /data/sequences/00 --dataset semantic_kitti
-    python examples/kissicp_odometry.py /data/Rellis-3D/00000 --voxel-size 0.5 --max-range 80
+    python examples/kissicp_odometry.py /data/rellis
+    python examples/kissicp_odometry.py /data/semantic_kitti --dataset semantic_kitti
+    python examples/kissicp_odometry.py /data/rellis --voxel-size 0.5 --max-range 80
 
 Tip: if you have per-point timestamps in the lidar channel (column 3), pass
 ``--deskew`` to compensate for motion distortion during each spin.
@@ -30,7 +30,7 @@ DATASETS = {
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("seq_dir", help="Sequence directory.")
+    p.add_argument("root", help="Dataset root (the folder that contains Rellis-3D/ or sequences/).")
     p.add_argument("--dataset", choices=DATASETS, default="rellis")
     p.add_argument("--voxel-size", type=float, default=1.0,
                    help="Map voxel size in metres (default: 1.0).")
@@ -52,10 +52,10 @@ def main() -> None:
     dataset_cls = DATASETS[args.dataset]
 
     print(f"Dataset  : {dataset_cls.__name__}")
-    print(f"Sequence : {args.seq_dir}")
+    print(f"Sequence : {args.root}")
     print(f"Config   : voxel_size={args.voxel_size} m, range=[{args.min_range}, {args.max_range}] m, deskew={args.deskew}")
 
-    dataset_cls.run_preprocess(preprocessor, args.seq_dir, overwrite=args.overwrite)
+    dataset_cls.run_preprocess(preprocessor, args.root, overwrite=args.overwrite)
     print(f"Done — channel '{preprocessor.output_key}' written.")
 
 

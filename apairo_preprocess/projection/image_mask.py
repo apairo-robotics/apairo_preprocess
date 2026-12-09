@@ -13,10 +13,9 @@ significantly behind the nearest return in their neighbourhood, so
 traversable ground behind an obstacle does not bleed onto the obstacle's
 pixels.
 
-This preprocessor reads two channels, both on the lidar clock.  On profiled
-synchronous datasets it runs via ``run_preprocess`` directly; on
-asynchronous datasets, run it over a ``synchronize()`` view and persist with
-``ChannelWriter`` (see ``examples/traversability_image_mask.py``).
+This preprocessor reads two channels, both on the lidar clock, so it runs
+via ``run_preprocess`` directly, on synchronous and asynchronous datasets
+alike.
 
 Typical usage::
 

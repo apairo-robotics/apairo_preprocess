@@ -18,13 +18,13 @@ def _run_csf(
 ) -> tuple[list[int], list[int]]:
     """Run CSF and return (ground_indices, non_ground_indices).
 
-    Requires ``pip install CSF``.
+    Requires ``pip install cloth-simulation-filter`` (imported as ``CSF``).
     """
     try:
         import CSF  # type: ignore[import-untyped]
     except ImportError as exc:
         raise ImportError(
-            "GroundSegmentationCSF requires the CSF package: pip install CSF"
+            "GroundSegmentationCSF requires the CSF package: pip install cloth-simulation-filter"
         ) from exc
 
     csf = CSF.CSF()
@@ -50,7 +50,7 @@ class GroundSegmentationCSF(FramePreprocessor):
     """Per-point ground/non-ground labels via Cloth Simulation Filter.
 
     Runs CSF on the voxelised point cloud.  More accurate than RANSAC on
-    uneven terrain; requires ``pip install CSF``.
+    uneven terrain; requires ``pip install cloth-simulation-filter`` (imported as ``CSF``).
 
     Output labels: **0 = ground, 1 = non-ground**; points that are not finite
     are non-ground.
