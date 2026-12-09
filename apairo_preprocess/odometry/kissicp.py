@@ -50,10 +50,10 @@ class KissICPOdometry(FramePreprocessor):
         deskew:     Enable motion deskewing.  Requires per-point timestamps in
                     the lidar channel, in column ``time_column``.
         time_column: Column of the lidar channel holding the per-point time,
-                    used when ``deskew`` is on.  Default 3 (the 4th column).
-                    A cloud converted field by field (x, y, z, intensity, t)
-                    has its time in column 4: name it, or the intensity is
-                    taken for the time.
+                    required when ``deskew`` is on.  There is no default:
+                    a cloud converted field by field (x, y, z, intensity, t)
+                    has its time in column 4, and column 3 is then the
+                    intensity.
         output_key: Override the default output channel name ``"kissicp_poses"``.
     """
 
@@ -69,7 +69,7 @@ class KissICPOdometry(FramePreprocessor):
         min_range: float = 1.0,
         voxel_size: float = 1.0,
         deskew: bool = False,
-        time_column: int = 3,
+        time_column: int | None = None,
         output_key: str | None = None,
     ) -> None:
         self._lidar_key = lidar_key
@@ -78,6 +78,12 @@ class KissICPOdometry(FramePreprocessor):
         self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
+        if deskew and time_column is None:
+            raise ValueError(
+                "deskew=True needs time_column=, the column of the lidar "
+                "channel that holds the per-point time (e.g. 4 for x, y, z, "
+                "intensity, t)."
+            )
         if not _KISS_OK:
             raise ImportError("kiss-icp is required for KissICPOdometry.  pip install kiss-icp")
         cfg = KISSConfig()
@@ -88,7 +94,7 @@ class KissICPOdometry(FramePreprocessor):
         self._config = cfg
         self._kiss = KissICP(config=cfg)
         self._deskew = deskew
-        self._time_column = int(time_column)
+        self._time_column = None if time_column is None else int(time_column)
 
     def start_sequence(self) -> None:
         """Forget the map and the pose: the next scan is a new world origin.
@@ -102,7 +108,13 @@ class KissICPOdometry(FramePreprocessor):
     def __call__(self, sample: Sample) -> np.ndarray:
         pc = np.asarray(sample.data[self._lidar_key], dtype=np.float64)
         xyz = pc[:, :3]
-        if self._deskew and pc.shape[1] > self._time_column:
+        if self._deskew:
+            assert self._time_column is not None
+            if pc.shape[1] <= self._time_column:
+                raise ValueError(
+                    f"time_column={self._time_column} is out of range: the "
+                    f"{self._lidar_key!r} cloud has {pc.shape[1]} columns."
+                )
             timestamps = pc[:, self._time_column]
         else:
             timestamps = np.zeros(len(xyz))

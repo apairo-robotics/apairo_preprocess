@@ -48,9 +48,9 @@ def test_second_frame_returns_valid_se3():
 
 
 def test_deskew_reads_timestamp_column():
-    # With deskew=True, column 3 of the point cloud is used as per-point timestamp.
+    # With deskew=True, the named column is used as per-point timestamp.
     # Verify no crash and correct output shape.
-    proc = KissICPOdometry(deskew=True)
+    proc = KissICPOdometry(deskew=True, time_column=3)
     rng = np.random.default_rng(0)
     pc = rng.uniform(-10.0, 10.0, (500, 4)).astype(np.float32)
     pc[:, 3] = np.linspace(0.0, 0.1, 500)  # timestamps in [0, 0.1 s]
@@ -69,3 +69,16 @@ def test_deskew_time_column_is_named():
     proc._kiss.register_frame = lambda f, t: (seen.update(t=np.asarray(t)), original(f, t))[1]
     proc(_sample(pc))
     np.testing.assert_allclose(seen["t"], pc[:, 4], rtol=1e-6)
+
+
+def test_deskew_without_time_column_is_refused():
+    """Friction F-17, cas concrets 2026-12-09: column 3 was taken for the time,
+    the intensity of an (x, y, z, intensity, t) cloud."""
+    with pytest.raises(ValueError, match="time_column"):
+        KissICPOdometry(deskew=True)
+
+
+def test_deskew_time_column_out_of_range_is_refused():
+    proc = KissICPOdometry(deskew=True, time_column=4)
+    with pytest.raises(ValueError, match="out of range"):
+        proc(_sample(np.zeros((10, 4))))

@@ -10,7 +10,7 @@ Usage::
     python examples/kissicp_odometry.py /data/rellis --voxel-size 0.5 --max-range 80
 
 Tip: if you have per-point timestamps in the lidar channel (column 3), pass
-``--deskew`` to compensate for motion distortion during each spin.
+``--deskew <time column>`` to compensate for motion distortion during each spin.
 """
 
 import argparse
@@ -38,8 +38,9 @@ def main() -> None:
                    help="Maximum point range kept before registration (default: 50.0 m).")
     p.add_argument("--min-range", type=float, default=1.0,
                    help="Minimum point range kept (default: 1.0 m).")
-    p.add_argument("--deskew", action="store_true",
-                   help="Enable motion deskewing (requires per-point timestamps in column 3).")
+    p.add_argument("--deskew", type=int, default=None, metavar="TIME_COLUMN",
+                   help="Enable motion deskewing, reading the per-point time in this "
+                        "column of the cloud (e.g. 4 for x, y, z, intensity, t).")
     p.add_argument("--overwrite", action="store_true")
     args = p.parse_args()
 
@@ -47,7 +48,8 @@ def main() -> None:
         max_range=args.max_range,
         min_range=args.min_range,
         voxel_size=args.voxel_size,
-        deskew=args.deskew,
+        deskew=args.deskew is not None,
+        time_column=args.deskew,
     )
     dataset_cls = DATASETS[args.dataset]
 
