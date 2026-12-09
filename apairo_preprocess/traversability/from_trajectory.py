@@ -22,6 +22,7 @@ Typical usage::
 
 from __future__ import annotations
 
+import warnings
 from typing import ClassVar, Iterator
 
 import numpy as np
@@ -237,6 +238,8 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
             covering_radius = float(np.hypot(half_length, half_width))
 
         results = []
+        n_pairs_seen = 0
+        n_in_window = 0
         for idx, sample in enumerate(all_samples):
             pc = np.asarray(sample.data[self._lidar_key])
             if not valid[idx]:
@@ -295,15 +298,14 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
                 delta = xyz_world[point_idx] - future_pos[cand_idx]
                 local = np.einsum("pij,pi->pj", future_rot[cand_idx], delta)
                 dx, dy, dz_pair = local[:, 0], local[:, 1], local[:, 2]
+                in_window = (dz_pair >= self._height_min) & (dz_pair <= self._height_max)
+                n_pairs_seen += n_pairs
+                n_in_window += int(in_window.sum())
                 if self._oriented:
                     footprint = (np.abs(dx) <= half_length) & (np.abs(dy) <= half_width)
                 else:
                     footprint = np.hypot(dx, dy) < self._robot_radius
-                inside = (
-                    footprint
-                    & (dz_pair >= self._height_min)
-                    & (dz_pair <= self._height_max)
-                )
+                inside = footprint & in_window
                 np.logical_or.at(trav, point_idx[inside], True)
             if self._near_filter is not None:
                 trav &= self._near_filter.compute_mask(xyz_sensor)
@@ -311,6 +313,16 @@ class TraversabilityFromTrajectory(SequencePreprocessor):
             labels = np.zeros(len(xyz_all), dtype=np.uint8)
             labels[finite] = trav
             results.append(labels)
+
+        if n_pairs_seen > 0 and n_in_window == 0:
+            warnings.warn(
+                "no point of any scan falls in the height window "
+                f"[{self._height_min:.2f}, {self._height_max:.2f}] m of the poses' z axis: "
+                "no point can be traversable. The poses must use a z-up convention "
+                "(FLU / ENU); for a z-down world (NED / FRD), flip the z axis "
+                "beforehand. Otherwise check pose_height.",
+                stacklevel=2,
+            )
 
         # Uniform scans stack to (N, P) as before; ragged scans (real lidar,
         # variable return count) become an object array of per-frame rows,

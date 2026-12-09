@@ -315,3 +315,13 @@ def test_footprint_and_height_are_tested_in_each_pose_own_frame():
     out = proc(iter(_samples(poses, xyz_per_frame=frames)))
     # under the wheels: yes; 0.7 m to the side: no; 1.27 m above the ground: no
     assert out[0].tolist() == [1, 0, 0]
+
+
+def test_warns_when_no_point_is_in_the_height_window():
+    """Friction F-19, cas concrets 2026-12-09."""
+    poses = _straight_line_poses(10, step=0.5)
+    poses[:, 2, 3] = -1.8  # z-down world: the sensor is at z = -1.8
+    xyz = np.tile([[1.0, 0.0, 1.8]], (5, 1))  # ground below the sensor, z down
+    prep = TraversabilityFromTrajectory(pose_height=1.8)
+    with pytest.warns(UserWarning, match="z-up"):
+        prep(iter(_samples(poses, [xyz] * 10)))
