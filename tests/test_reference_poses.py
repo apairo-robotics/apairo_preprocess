@@ -286,3 +286,30 @@ def test_end_to_end_delivered_rows_give_the_labels_of_the_true_poses():
     )
     assert int(np.asarray(b).sum()) > 0
     np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+
+
+# ------------------------------------------------------------------ unusable rows
+
+
+def _ins20():
+    t = np.arange(0, 0.61, 0.05)
+    return t, _rows(t, 5 * t, 0 * t, 0 * t, 0 * t)
+
+
+@pytest.mark.parametrize("bad", ["null_quaternion", "nan_quaternion", "nan_position"])
+def test_an_unusable_row_invalidates_only_the_scans_it_touches(bad):
+    """Review 2026-12-09: a null or NaN row made the whole call raise, and a NaN
+    position was marked valid (every relative pose NaN)."""
+    t, rows = _ins20()
+    if bad == "null_quaternion":
+        rows[2, 3:7] = 0.0
+    elif bad == "nan_quaternion":
+        rows[2, 3:7] = np.nan
+    else:
+        rows[2, 0:3] = np.nan
+    # scans at 0.12 (between rows 2 and 3), 0.22, 0.32 and exactly on row 2 (0.10)
+    scans = np.array([0.12, 0.22, 0.32, 0.10])
+    poses, valid = reference_poses(rows, t, scans)
+    np.testing.assert_array_equal(valid, [False, True, True, False])
+    assert np.isfinite(poses[valid]).all()
+    assert np.isnan(poses[~valid]).all()

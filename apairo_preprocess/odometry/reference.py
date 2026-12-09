@@ -15,6 +15,8 @@ The rules are fixed and checkable by hand:
 - a step between two consecutive scans faster than ``max_speed`` (or turning
   faster than ``max_yaw_rate``) marks both of its scans invalid, since which
   one is wrong cannot be told;
+- a scan on, or between, pose rows that are not finite or whose quaternion is
+  null is invalid too;
 - an invalid scan's pose is NaN, never a pose made up from its neighbours.
 
 The pose rows and the scans are on two clocks, which apairo's runner does not
@@ -147,6 +149,8 @@ def reference_poses(
     if max_gap <= 0:
         raise ValueError(f"max_gap must be positive, got {max_gap}")
     rows, row_times = _increasing(rows[:, :7], row_times)
+    # A row is usable when its 7 values are finite and its quaternion is not null.
+    usable = np.isfinite(rows).all(axis=1) & (np.linalg.norm(rows[:, 3:7], axis=1) > 0)
 
     n = len(scan_times)
     poses = np.full((n, 4, 4), np.nan)
@@ -163,14 +167,16 @@ def reference_poses(
     to4 = PoseTo4x4()
     for i in range(n):
         if exact[i]:
+            if not usable[hi[i]]:
+                continue  # the row under the scan is unusable
             pose7 = rows[hi[i]]
         else:
             j = int(hi[i])
             if j == 0 or j == len(row_times):
                 continue  # outside the recorded span: no extrapolation
             t0, t1 = row_times[j - 1], row_times[j]
-            if t1 - t0 > max_gap:
-                continue
+            if t1 - t0 > max_gap or not (usable[j - 1] and usable[j]):
+                continue  # a gap, or an unusable row on either side
             pose7 = interp(tq[i], t0, rows[j - 1], t1, rows[j])
         poses[i] = to4(pose7)
         valid[i] = True
