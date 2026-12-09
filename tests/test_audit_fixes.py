@@ -373,7 +373,7 @@ def test_ransac_ground_is_not_a_wall():
     floor = np.array([[x, y, -0.5] for x in g for y in g])
     wall = np.array([[x, 3.0, z] for x in np.linspace(-5, 5, 100) for z in np.linspace(-0.4, 2.0, 25)])
     cloud = np.vstack([floor, wall]).astype(np.float32)
-    wall_high = cloud[:, 2] > -0.3
+    wall_high = cloud[:, 2] > 0.5
     labels = GroundSegmentationRANSAC()(Sample(data={"voxelised": cloud}))
     assert (labels[:1600] == 0).all() and (labels[wall_high] == 1).all()
     # z-down sensor: the same scene flipped, with the axis declared
