@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+
+- Requires `apairo>=0.11`. 0.3 and 0.4 declared `apairo>=0.9`, but the reset
+  of the odometry state between sequences relies on the
+  `Preprocessor.start_sequence()` hook of apairo 0.11: with apairo 0.10,
+  KISS-ICP and GICP carried the pose and the map of one sequence into the
+  next without a word.
+- CI installs KISS-ICP and Open3D (`dev` extra), so the odometry tests run
+  instead of being skipped.
+
 ## 0.4.0
 
 ### Added
