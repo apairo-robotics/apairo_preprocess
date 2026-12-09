@@ -18,13 +18,13 @@ def _run_csf(
 ) -> tuple[list[int], list[int]]:
     """Run CSF and return (ground_indices, non_ground_indices).
 
-    Requires ``pip install CSF``.
+    Requires ``pip install cloth-simulation-filter`` (imported as ``CSF``).
     """
     try:
         import CSF  # type: ignore[import-untyped]
     except ImportError as exc:
         raise ImportError(
-            "GroundSegmentationCSF requires the CSF package: pip install CSF"
+            "GroundSegmentationCSF requires the CSF package: pip install cloth-simulation-filter"
         ) from exc
 
     csf = CSF.CSF()
@@ -50,9 +50,10 @@ class GroundSegmentationCSF(FramePreprocessor):
     """Per-point ground/non-ground labels via Cloth Simulation Filter.
 
     Runs CSF on the voxelised point cloud.  More accurate than RANSAC on
-    uneven terrain; requires ``pip install CSF``.
+    uneven terrain; requires ``pip install cloth-simulation-filter`` (imported as ``CSF``).
 
-    Output labels: **0 = ground, 1 = non-ground**.
+    Output labels: **0 = ground, 1 = non-ground**; points that are not finite
+    are non-ground.
 
     Args:
         voxelised_key:    Input channel (voxelised point cloud, shape (N, D≥3)).
@@ -83,17 +84,19 @@ class GroundSegmentationCSF(FramePreprocessor):
         self._rigidness = rigidness
         self.input_keys = [voxelised_key]
         self.sources = [voxelised_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 
     def __call__(self, sample: Sample) -> np.ndarray:
         xyz = np.asarray(sample.data[self._voxelised_key], dtype=np.float64)[:, :3]
+        finite = np.flatnonzero(np.isfinite(xyz).all(axis=1))  # CSF crashes on NaN
         ground_idx, _ = _run_csf(
-            xyz,
+            xyz[finite],
             cloth_resolution=self._cloth_resolution,
             class_threshold=self._class_threshold,
             rigidness=self._rigidness,
         )
         labels = np.ones(len(xyz), dtype=np.uint8)
-        labels[ground_idx] = 0
+        labels[finite[np.asarray(ground_idx, dtype=np.intp)]] = 0
         return labels

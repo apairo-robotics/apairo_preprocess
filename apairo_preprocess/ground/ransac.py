@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import ClassVar
 
 import numpy as np
@@ -15,19 +16,25 @@ def _ransac_plane(
     n_iter: int = 200,
     inlier_threshold: float = 0.15,
     seed: int = 0,
+    up_axis: np.ndarray | None = None,
+    max_angle: float | None = None,
 ) -> tuple[np.ndarray, float]:
     """Fit a ground plane with RANSAC.
 
     Returns (normal, d) for the plane equation n · x + d = 0,
-    with the normal oriented upward (positive z component).
+    with the normal oriented towards ``up_axis`` (default +z).  Planes whose
+    normal leans more than ``max_angle`` degrees from ``up_axis`` are not
+    candidates (a wall is not ground); ``None`` accepts any plane.
     """
+    up = np.array([0.0, 0.0, 1.0]) if up_axis is None else np.asarray(up_axis, dtype=np.float64)
+    min_cos = -1.0 if max_angle is None else float(np.cos(np.radians(max_angle)))
     rng = np.random.default_rng(seed)
     n = len(xyz)
     best_inliers = -1
-    best_normal = np.array([0.0, 0.0, 1.0])
+    best_normal = up
     if n < 3:  # no plane to fit: a horizontal one through what there is
-        return best_normal, (float(-np.median(xyz[:, 2])) if n else 0.0)
-    best_d = float(-np.median(xyz[:, 2]))
+        return best_normal, (float(-np.median(xyz @ up)) if n else 0.0)
+    best_d = float(-np.median(xyz @ up))
 
     for _ in range(n_iter):
         idx = rng.choice(n, 3, replace=False)
@@ -37,8 +44,10 @@ def _ransac_plane(
         if norm < 1e-8:
             continue
         normal = normal / norm
-        if normal[2] < 0:
+        if normal @ up < 0:
             normal = -normal
+        if normal @ up < min_cos:
+            continue
         d = -float(np.dot(normal, p0))
 
         dist = np.abs(xyz @ normal + d)
@@ -48,6 +57,16 @@ def _ransac_plane(
             best_normal = normal
             best_d = d
 
+    if best_inliers < 0 and max_angle is not None:
+        warnings.warn(
+            f"no plane within max_angle={max_angle} degrees of up_axis="
+            f"{tuple(float(u) for u in up)} was found: falling back to a plane "
+            "through the median height. Is up_axis the vertical of this cloud "
+            "(a camera optical frame is y-down: (0, -1, 0)), or the sensor "
+            "pitched by more than max_angle? Pass the right up_axis, or "
+            "max_angle=None.",
+            stacklevel=3,
+        )
     return best_normal, best_d
 
 
@@ -65,6 +84,13 @@ class GroundSegmentationRANSAC(FramePreprocessor):
         n_iter:            Number of RANSAC iterations.  Default 200.
         inlier_threshold:  Distance threshold (metres) for a point to be ground.
                            Default 0.15 m.
+        up_axis:           Direction of "up" in the cloud's frame, ``(x, y, z)``.
+                           Default ``(0, 0, 1)``; give ``(0, 0, -1)`` for a
+                           sensor whose z axis points down.
+        max_angle:         Largest angle (degrees) between the ground normal and
+                           ``up_axis``.  Default 30: a wall, the largest plane
+                           of many indoor scans, is not taken for the ground.
+                           ``None`` accepts any plane.
         output_key:        Override the default channel name ``"ground_ransac"``.
     """
 
@@ -79,19 +105,31 @@ class GroundSegmentationRANSAC(FramePreprocessor):
         n_iter: int = 200,
         inlier_threshold: float = 0.15,
         output_key: str | None = None,
+        up_axis: tuple[float, float, float] = (0.0, 0.0, 1.0),
+        max_angle: float | None = 30.0,
     ) -> None:
+        up = np.asarray(up_axis, dtype=np.float64)
+        if up.shape != (3,) or not np.linalg.norm(up) > 0:
+            raise ValueError(f"up_axis must be a non-zero (x, y, z) vector, got {up_axis!r}")
+        self._up = up / np.linalg.norm(up)
+        self._max_angle = max_angle
         self._voxelised_key = voxelised_key
         self._n_iter = n_iter
         self._inlier_threshold = inlier_threshold
         self.input_keys = [voxelised_key]
         self.sources = [voxelised_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 
     def __call__(self, sample: Sample) -> np.ndarray:
         xyz = np.asarray(sample.data[self._voxelised_key], dtype=np.float64)[:, :3]
+        finite = np.isfinite(xyz).all(axis=1)
         normal, d = _ransac_plane(
-            xyz, n_iter=self._n_iter, inlier_threshold=self._inlier_threshold
+            xyz[finite], n_iter=self._n_iter, inlier_threshold=self._inlier_threshold,
+            up_axis=self._up, max_angle=self._max_angle,
         )
-        dist = np.abs(xyz @ normal + d)
-        return (dist > self._inlier_threshold).astype(np.uint8)
+        with np.errstate(invalid="ignore"):
+            dist = np.abs(xyz @ normal + d)
+        # a point that is not finite is not ground
+        return (~(finite & (dist <= self._inlier_threshold))).astype(np.uint8)

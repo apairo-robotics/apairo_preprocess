@@ -18,7 +18,9 @@ It brings `apairo` (≥ 0.9) and `apairo-transform` (≥ 0.3).
 |---|---|---|
 | `KissICPOdometry` | KISS-ICP | `pip install kiss-icp` |
 | `GICPOdometry` | Open3D | `pip install open3d` |
-| `GroundSegmentationCSF` / `GroundHeightFromLabels` (CSF backend) | CSF | `pip install cloth-simulation-filter` |
+
+`cloth-simulation-filter` (imported as `CSF`), used by `GroundSegmentationCSF`,
+is a regular dependency and is installed with the package.
 
 Requires Python ≥ 3.11.
 
@@ -66,7 +68,7 @@ Binary ground/non-ground labels (0 = ground, 1 = non-ground). All three algorith
 
 | Class | Output channel | Method | Extra dep |
 |---|---|---|---|
-| `GroundSegmentationCSF` | `ground_csf` | Cloth Simulation Filter — accurate on uneven terrain | `CSF` |
+| `GroundSegmentationCSF` | `ground_csf` | Cloth Simulation Filter — accurate on uneven terrain | — (`cloth-simulation-filter`, installed with the package) |
 | `GroundSegmentationRANSAC` | `ground_ransac` | RANSAC plane fitting — fast, assumes flat ground | — |
 | `GroundSegmentationFromLabels` | `ground_labels` | Maps existing semantic class IDs to ground/non-ground | — |
 
@@ -108,10 +110,12 @@ extrinsic via `ds.calibration.get_tf(lidar_frame, camera_frame)`, the
 intrinsics via `ds.calibration.get_intrinsics(camera_frame)`.
 
 **Asynchronous datasets:** `LidarCameraProjection` streams a single channel
-and runs anywhere.  The two multi-channel preprocessors run via
-`run_preprocess` on synchronous (profiled) datasets only; on an async dataset
-(TartanDrive, raw rigs) run them over a `synchronize()` view and persist with
-`ChannelWriter` — see
+and runs anywhere.  `ImageMaskFromPointLabels` reads two channels that are both
+on the lidar clock (`trav_traj`, `lidar_uv`), so `run_preprocess` assembles
+them even on an asynchronous dataset such as TartanDrive.
+`PointFeaturesFromImage` reads one channel on the image clock and one on the
+lidar clock, which `run_preprocess` refuses: run it over a `synchronize()`
+view and persist with `ChannelWriter` — see
 [`examples/traversability_image_mask.py`](examples/traversability_image_mask.py).
 
 ---
@@ -122,18 +126,35 @@ and runs anywhere.  The two multi-channel preprocessors run via
 
 ```python
 from apairo.dataset.rellis import Rellis3DDataset
-from apairo_preprocess import GroundSegmentationCSF, GroundSegmentationFromLabels, GroundSegmentationRANSAC
+from apairo_preprocess import (
+    GroundSegmentationCSF,
+    GroundSegmentationFromLabels,
+    GroundSegmentationRANSAC,
+    VoxelisePointCloud,
+)
 
-dataset_dir = "/data/Rellis-3D/00000"
+# The dataset root: the folder that contains Rellis-3D/, not a sequence folder.
+dataset_dir = "/data/rellis"
 
+# RANSAC and CSF read the voxelised cloud; compute it first.
+Rellis3DDataset.run_preprocess(VoxelisePointCloud(voxel_size=0.1), dataset_dir)
 Rellis3DDataset.run_preprocess(GroundSegmentationRANSAC(), dataset_dir)
-Rellis3DDataset.run_preprocess(GroundSegmentationCSF(), dataset_dir)   # requires: pip install CSF
+Rellis3DDataset.run_preprocess(GroundSegmentationCSF(), dataset_dir)
 
-# From existing semantic labels (default ground IDs are for RELLIS-3D)
+# From existing semantic labels (default ground IDs are for RELLIS-3D).
+# Reads the raw labels, so it needs no voxelisation: one label per raw point.
 Rellis3DDataset.run_preprocess(GroundSegmentationFromLabels(), dataset_dir)
 
-# writes ground_ransac/, ground_csf/, ground_labels/  (uint8: 0=ground, 1=non-ground)
+# writes voxelised/, ground_ransac/, ground_csf/, ground_labels/
+# (ground_*: uint8, 0=ground, 1=non-ground)
 ```
+
+`voxelised/` holds `(N', 4)` float32 rows (centroid xyz + intensity), so
+`ground_ransac` and `ground_csf` have `N'` rows per scan.  `ground_labels` has
+one row per raw point and is **not** interchangeable with them: to use it as
+`ground_key` of `GroundHeightFromLabels`, voxelise the labels first
+(`VoxeliseLabels`, with the same `voxel_size`) and point
+`GroundSegmentationFromLabels(labels_key="voxelised_labels")` at them.
 
 ### Height above ground (prior)
 
@@ -150,7 +171,7 @@ Rellis3DDataset.run_preprocess(
 # writes ground_height/  (float32, metres above nearest ground point)
 ```
 
-`GroundHeightFromLabels` accepts any ground key — swap `"ground_csf"` for `"ground_ransac"` or `"ground_labels"` to change the backend without re-running CSF.
+`GroundHeightFromLabels` accepts any ground key aligned with `voxelised` — swap `"ground_csf"` for `"ground_ransac"` to change the backend without re-running CSF.  `ground_labels` has one row per raw point and does not match `voxelised` (see above).
 
 ### Traversability from semantic labels
 
@@ -170,7 +191,7 @@ from apairo_preprocess import TraversabilityFromLabels
 
 SemanticKittiDataset.run_preprocess(
     TraversabilityFromLabels(traversable_ids=frozenset({40, 44, 48, 49, 60, 72})),
-    "/data/sequences/00",
+    "/data/semantic_kitti",   # the root that contains sequences/
 )
 ```
 
@@ -214,12 +235,13 @@ lies below the height window and nothing is labelled traversable.
 from apairo.dataset.goose import Goose3DDataset
 from apairo_preprocess import KissICPOdometry, TraversabilityFromTrajectory
 
-Goose3DDataset.run_preprocess(KissICPOdometry(voxel_size=1.0), "/data/goose/seq_001")
+Goose3DDataset.run_preprocess(KissICPOdometry(voxel_size=1.0), "/data/GOOSE_3D", split="train")
 Goose3DDataset.run_preprocess(
     TraversabilityFromTrajectory(
         poses_key="kissicp_poses", robot_radius=0.75, pose_height=1.2
     ),
-    "/data/goose/seq_001",
+    "/data/GOOSE_3D",
+    split="train",
 )
 # writes trav_traj/  (uint8: 1=traversable, 0=not)
 ```
@@ -243,33 +265,31 @@ paints the mask.
 ```python
 from apairo_preprocess import ImageMaskFromPointLabels, LidarCameraProjection
 
-cal = Rellis3DDataset(dataset_dir, keys=["lidar"]).calibration
-cam = cal.get_intrinsics("camera")               # K, distortion, image size
-T = cal.get_tf("lidar", "camera")                # lidar -> camera optical frame
+from apairo.dataset.tartan_kitti import TartanKittiDataset
 
-Rellis3DDataset.run_preprocess(
-    LidarCameraProjection(intrinsics=cam, extrinsics=T),
-    dataset_dir,
+seq = "/data/tartan/seq"                         # a calibrated sequence, trav_traj already written
+cal = TartanKittiDataset(seq, keys=["velodyne_0"]).calibration
+cam = cal.get_intrinsics("multisense_left")      # K, distortion, image size
+T = cal.get_tf("velodyne", "multisense_left")    # lidar -> camera optical frame
+
+TartanKittiDataset.run_preprocess(
+    LidarCameraProjection(intrinsics=cam, extrinsics=T, lidar_key="velodyne_0"),
+    seq,
 )
-Rellis3DDataset.run_preprocess(
+TartanKittiDataset.run_preprocess(
     ImageMaskFromPointLabels(image_size=(cam.height, cam.width), radius=2, occlusion_bin_px=8),
-    dataset_dir,
+    seq,
 )
 # writes lidar_uv/  (float32 [u, v, depth] per point)
 #    and trav_mask/ (uint8 per pixel: 1=traversable, 0=not, 255=no data)
 ```
 
-To sanity-check calibration and projection first, colour the cloud with
-camera RGB and inspect it in a 3-D viewer (projector, apairo_rr):
-
-```python
-from apairo_preprocess import PointFeaturesFromImage
-
-Rellis3DDataset.run_preprocess(
-    PointFeaturesFromImage(image_key="image", output_key="lidar_rgb"),
-    dataset_dir,
-)
-```
+The calibration must hold the camera's intrinsics and its transform to the
+lidar (Rellis-3D ships none).  To sanity-check them first, colour the cloud
+with camera RGB and inspect it in a 3-D viewer (projector, apairo_rr): pass
+`--rgb` to
+[`examples/traversability_image_mask.py`](examples/traversability_image_mask.py),
+which runs `PointFeaturesFromImage` over a `synchronize()` view.
 
 ---
 
@@ -278,10 +298,10 @@ Rellis3DDataset.run_preprocess(
 Ready-to-run scripts in [`examples/`](examples/):
 
 ```bash
-python examples/kissicp_odometry.py /data/Rellis-3D/00000 --dataset rellis
-python examples/traversability_from_labels.py /data/Rellis-3D/00000
-python examples/traversability_from_trajectory.py /data/goose/seq_001
-python examples/traversability_image_mask.py /data/tartan/seq --lidar-frame velodyne --camera-frame multisense_left --rgb
+python examples/kissicp_odometry.py /data/rellis --dataset rellis
+python examples/traversability_from_labels.py /data/rellis
+python examples/traversability_from_trajectory.py /data/GOOSE_3D --split train --pose-height 1.2
+python examples/traversability_image_mask.py /data/tartan/seq --pose-height 1.2 --lidar-frame velodyne --camera-frame multisense_left --rgb
 
 # no dataset needed — synthetic scene, renders every pipeline stage (needs matplotlib)
 python examples/projection_pipeline_demo.py --out-dir /tmp/projection_demo

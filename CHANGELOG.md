@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+
+- Requires `apairo>=0.11`. 0.3 and 0.4 declared `apairo>=0.9`, but the reset
+  of the odometry state between sequences relies on the
+  `Preprocessor.start_sequence()` hook of apairo 0.11: with apairo 0.10,
+  KISS-ICP and GICP carried the pose and the map of one sequence into the
+  next without a word.
+- CI installs KISS-ICP and Open3D (`dev` extra), so the odometry tests run
+  instead of being skipped.
+
+Found by the review of 2026-12-09, each with a test built from its
+reproduction:
+
+- `reference_poses` no longer marks a scan valid when a pose row it touches
+  has a non-finite position: the scan is invalid with a NaN pose, and
+  `relative=True` no longer turns every pose NaN.
+- `reference_poses` no longer raises on a pose row with a null or NaN
+  quaternion: the scans on or between such rows are invalid (NaN pose), the
+  others are unaffected.
+- `to_uint8_image` takes its range over the finite cells only and draws
+  NaN/inf cells black, instead of returning an all-black image.
+- `GroundSegmentationCSF` no longer crashes the interpreter on a NaN point,
+  and `GroundSegmentationRANSAC` no longer labels NaN points as ground: both
+  fit on finite points and label the others non-ground (1).
+- `timestamps_from` now follows the input key when it is renamed (odometry,
+  voxelisation, robot filter, ground, priors, traversability, camera
+  projection); `apairo check` no longer fails on a provenance to a missing
+  channel. Label-based preprocessors now declare their `labels_key` as the
+  clock, instead of `lidar`.
+- `TraversabilityFromTrajectory` tests the footprint and the height window in
+  each future pose's own frame (R^T of the delta) instead of the world axes,
+  so `pose_height` is measured along the pose's own z on a slope or a banked
+  road; the KD-tree search radius grows with the lean of the future poses.
+
+From running on public datasets (2026-12-09):
+
+- Fixed: GroundSegmentationRANSAC no longer takes a wall for the ground: the
+  plane normal must lean at most max_angle (default 30 degrees, None disables)
+  from up_axis (default +z; (0, 0, -1) for a z-down sensor).
+  **Default changed:** a cloud whose vertical is not z (a depth camera's
+  optical frame, y-down) or a lidar pitched by more than 30 degrees has no
+  plane within the cone; it now warns, naming `up_axis` and `max_angle`, and
+  falls back to the median-height plane. Pass `up_axis=(0, -1, 0)` or
+  `max_angle=None`.
+- Fixed: TraversabilityFromTrajectory warns when no point of any scan falls in
+  the height window (typically a z-down world), suggesting the z-up
+  convention.
+- `KissICPOdometry(deskew=True)` should name `time_column=`, the column
+  holding the per-point time; without it column 3 is still read, with a
+  `FutureWarning` (it is the intensity of an (x, y, z, intensity, t) cloud),
+  and the default goes away in 0.5. A column out of range is refused instead
+  of giving zero times.
+- `LidarCameraProjection` accepts the `pinhole` model (empty or all-zero
+  coefficients), the 8-coefficient OpenCV rational model (`plumb_bob` /
+  `rational_polynomial`) and the `equidistant` fisheye model, and takes a
+  `distortion_model` argument. A bare K and D still defaults to `plumb_bob`;
+  an unknown model is refused with the list of supported ones when there are
+  non-zero coefficients (without any, the camera is taken as rectified). The
+  rational and equidistant models, like plumb-bob, project nothing past the
+  radius where they fold back.
+
 ## 0.4.0
 
 ### Added

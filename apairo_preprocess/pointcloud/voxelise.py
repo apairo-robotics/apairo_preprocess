@@ -117,6 +117,7 @@ class VoxelisePointCloud(FramePreprocessor):
 
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -206,6 +207,7 @@ class VoxeliseLabels(FramePreprocessor):
 
         self.input_keys = [lidar_key, labels_key]
         self.sources = [lidar_key, labels_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -289,6 +291,7 @@ class VoxeliseCoords(FramePreprocessor):
 
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 

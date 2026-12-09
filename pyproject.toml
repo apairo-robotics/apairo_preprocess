@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apairo-preprocess"
-version = "0.4.0"
+version = "0.4.1"
 description = "Preprocessing for apairo datasets: odometry, ground segmentation, projection, traversability labels"
 readme = "README.md"
 authors = [
@@ -29,7 +29,9 @@ dependencies = [
     "pyyaml",
     "tqdm",
     "cloth-simulation-filter",
-    "apairo>=0.9",  # output_loader optional: the format follows the input
+    # 0.11: run_preprocess calls start_sequence(), which resets the odometry
+    # state between sequences; with 0.10 sequence B continued sequence A.
+    "apairo>=0.11",
     "apairo-transform>=0.3",
 ]
 
@@ -39,7 +41,9 @@ Repository = "https://github.com/apairo-robotics/apairo_preprocess"
 Issues = "https://github.com/apairo-robotics/apairo_preprocess/issues"
 
 [project.optional-dependencies]
-dev = ["pytest"]
+# The odometry backends are optional at install, but CI runs their tests:
+# open3d has no wheel past Python 3.12.
+dev = ["pytest", "kiss-icp", "open3d; python_version < '3.13'"]
 
 [tool.setuptools.packages.find]
 where = ["."]
