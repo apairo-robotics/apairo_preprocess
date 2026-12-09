@@ -36,6 +36,24 @@ reproduction:
   so `pose_height` is measured along the pose's own z on a slope or a banked
   road; the KD-tree search radius grows with the lean of the future poses.
 
+From running on public datasets (2026-12-09):
+
+- Fixed: GroundSegmentationRANSAC no longer takes a wall for the ground: the
+  plane normal must lean at most max_angle (default 30 degrees, None disables)
+  from up_axis (default +z; (0, 0, -1) for a z-down sensor).
+- Fixed: TraversabilityFromTrajectory warns when no point of any scan falls in
+  the height window (typically a z-down world), suggesting the z-up
+  convention.
+- **Breaking:** `KissICPOdometry(deskew=True)` needs `time_column=`, the
+  column holding the per-point time; column 3 was read by default, which is
+  the intensity of an (x, y, z, intensity, t) cloud. A column out of range is
+  refused instead of giving zero times.
+- `LidarCameraProjection` accepts the `pinhole` model (empty or all-zero
+  coefficients), the 8-coefficient OpenCV rational model (`plumb_bob` /
+  `rational_polynomial`) and the `equidistant` fisheye model, and takes a
+  `distortion_model` argument. A bare K and D still defaults to `plumb_bob`;
+  an unknown model is refused with the list of supported ones.
+
 ## 0.4.0
 
 ### Added
