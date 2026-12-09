@@ -43,6 +43,7 @@ class GroundHeightFromLabels(FramePreprocessor):
         self._voxelised_key = voxelised_key
         self.input_keys = [voxelised_key, ground_key]
         self.sources = [voxelised_key, ground_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 

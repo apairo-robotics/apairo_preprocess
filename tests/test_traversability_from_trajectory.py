@@ -298,3 +298,20 @@ def test_oriented_ragged_scans_return_per_frame_rows():
     assert out.dtype == object
     assert [len(row) for row in out] == sizes
     assert all(row.dtype == np.uint8 for row in out)
+
+
+def test_footprint_and_height_are_tested_in_each_pose_own_frame():
+    """Review 2026-12-09: footprint and height were tested along the world axes, so
+    a vehicle rolled by 14 deg shifted its footprint sideways by pose_height*sin(roll)."""
+    roll = np.radians(14.0)
+    rot = np.array([[1, 0, 0], [0, np.cos(roll), -np.sin(roll)], [0, np.sin(roll), np.cos(roll)]])
+    poses = np.tile(np.eye(4), (6, 1, 1))
+    poses[:, :3, :3] = rot
+    poses[:, 0, 3] = np.arange(6) * 0.5
+    # ground points of the first scan, in its sensor frame, 1.77 m below the sensor
+    scan = np.array([[1.0, 0.3, -1.77], [1.0, -0.7, -1.77], [1.0, 0.0, -0.5]])
+    frames = [scan] + [np.zeros((1, 3))] * 5
+    proc = TraversabilityFromTrajectory(robot_radius=0.5, pose_height=1.77)
+    out = proc(iter(_samples(poses, xyz_per_frame=frames)))
+    # under the wheels: yes; 0.7 m to the side: no; 1.27 m above the ground: no
+    assert out[0].tolist() == [1, 0, 0]

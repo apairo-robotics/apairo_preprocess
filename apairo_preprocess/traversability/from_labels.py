@@ -53,6 +53,7 @@ class TraversabilityFromLabels(FramePreprocessor):
         )
         self.input_keys = [labels_key]
         self.sources = [labels_key]
+        self.timestamps_from = labels_key
         if output_key is not None:
             self.output_key = output_key
 

@@ -76,6 +76,7 @@ class TrajectoryDistance(FramePreprocessor):
         self._poses_key = poses_key
         self.input_keys = [voxelised_key, poses_key]
         self.sources = [voxelised_key, poses_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 

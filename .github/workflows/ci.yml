@@ -24,6 +24,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # open3d (the GICP tests) loads libEGL and libGL at import.
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgomp1
+
       # Against apairo from PyPI: the version a user installs.
       - name: Install
         run: pip install -e ".[dev]"
