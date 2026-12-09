@@ -95,6 +95,41 @@ def _monotonic_limit(d: np.ndarray) -> float:
     return min(positive) if positive else float("inf")
 
 
+def _grid_limit(radius_of) -> float:
+    """Squared normalized radius past which ``radius_of(r)`` stops growing.
+
+    Scans the rays up to 90 degrees off axis (``r = tan(theta)``) for the first
+    place where the distorted radius no longer increases, or is not finite:
+    beyond it a point is folded back onto the image. ``inf`` if none.
+    """
+    r = np.tan(np.linspace(0.0, np.pi / 2, 20001)[:-1])
+    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+        rd = radius_of(r)
+        bad = ~(np.diff(rd) > 0) | ~np.isfinite(rd[1:])
+    return float(r[1:][bad][0] ** 2) if bad.any() else float("inf")
+
+
+def _rational_limit(d: np.ndarray) -> float:
+    k1, k2, _, _, k3, k4, k5, k6 = d
+
+    def radius(r):
+        s = r * r
+        return r * (1 + k1 * s + k2 * s**2 + k3 * s**3) / (1 + k4 * s + k5 * s**2 + k6 * s**3)
+
+    return _grid_limit(radius)
+
+
+def _equidistant_limit(d: np.ndarray) -> float:
+    k1, k2, k3, k4 = d
+
+    def radius(r):
+        t = np.arctan(r)
+        t2 = t * t
+        return t * (1 + k1 * t2 + k2 * t2**2 + k3 * t2**3 + k4 * t2**4)
+
+    return _grid_limit(radius)
+
+
 class LidarCameraProjection(FramePreprocessor):
     """Per-point pixel coordinates of a lidar scan in a camera image.
 
@@ -180,16 +215,20 @@ class LidarCameraProjection(FramePreprocessor):
             raise ValueError(f"image_size must be positive, got {image_size}")
         if distortion_model is None:
             distortion_model = "plumb_bob"
-        if distortion_model not in _MODELS:
-            raise ValueError(
-                f"unsupported distortion model {distortion_model!r}; "
-                f"supported: {', '.join(_MODELS)}"
-            )
         d = (
             None
             if distortion is None
             else np.asarray(distortion, dtype=np.float64).ravel()
         )
+        if d is None or not np.any(d != 0.0):
+            # no coefficient to apply: a rectified image, whatever the model's name
+            if distortion_model not in _MODELS:
+                distortion_model, d = "pinhole", None
+        elif distortion_model not in _MODELS:
+            raise ValueError(
+                f"unsupported distortion model {distortion_model!r}; "
+                f"supported: {', '.join(_MODELS)}"
+            )
         if d is not None and distortion_model == "pinhole":
             if np.any(d != 0.0):
                 raise ValueError("pinhole model takes no distortion coefficients")
@@ -204,8 +243,10 @@ class LidarCameraProjection(FramePreprocessor):
                         f"equidistant distortion must be (k1, k2, k3, k4), got {d.size} values"
                     )
                 self._distort = _distort_equidistant
+                self._r2_limit = _equidistant_limit(d)
             elif d.size == 8:
                 self._distort = _distort_rational
+                self._r2_limit = _rational_limit(d)
             elif d.size in (4, 5):
                 if d.size == 4:
                     d = np.append(d, 0.0)  # k3 defaults to 0

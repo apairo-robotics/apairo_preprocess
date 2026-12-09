@@ -302,3 +302,29 @@ def test_unknown_model_lists_supported_ones():
             intrinsics=K, image_size=SIZE, extrinsics=IDENTITY,
             distortion=[0.1, 0, 0, 0], distortion_model="kannala",
         )
+
+
+def test_rational_model_does_not_fold_far_off_axis_points():
+    """Review 2026-12-09, relecture: 8 coefficients had no folding guard."""
+    d5 = [-0.4, 0.05, 0.0, 0.0, 0.0]
+    far = [[2.0, 0.0, 1.0]]
+    uv5 = _project(far, distortion=d5)
+    uv8 = _project(far, distortion=d5 + [0.0, 0.0, 0.0], distortion_model="rational_polynomial")
+    assert np.isnan(uv5).all()
+    assert np.isnan(uv8).all()
+
+
+def test_equidistant_model_does_not_fold_far_off_axis_points():
+    """Review 2026-12-09, relecture: the fisheye model had no folding guard."""
+    d = [-0.4, 0.0, 0.0, 0.0]  # theta_d turns back near 52 degrees
+    uv = _project([[14.1, 0.0, 1.0]], distortion=d, distortion_model="equidistant")
+    assert np.isnan(uv).all()
+
+
+@pytest.mark.parametrize("name", ["", "none"])
+def test_unknown_model_name_with_empty_distortion_is_a_rectified_camera(name):
+    """Review 2026-12-09, relecture: a rectified camera whose model is '' or 'none'."""
+    intr = CameraIntrinsics(K=K, distortion=np.zeros(0), model=name, width=100, height=100)
+    proc = LidarCameraProjection(intr, IDENTITY)
+    uv = proc(Sample(data={"lidar": np.array([[0.0, 0.0, 1.0]], dtype=np.float32)}))
+    np.testing.assert_allclose(uv[0, :2], [50.0, 50.0])
