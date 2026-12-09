@@ -152,3 +152,17 @@ def test_to_uint8_image_constant_grid_does_not_divide_by_zero():
     grid = np.full((2, 2), 3.0)
     img = to_uint8_image(grid)
     assert (img == 0).all()
+
+
+def test_to_uint8_image_ignores_non_finite_cells():
+    """Review 2026-12-09: one NaN cell made the whole image black."""
+    from apairo_preprocess import to_uint8_image
+
+    grid = np.array([[0.0, 2.0], [4.0, np.nan]])
+    for bad in (np.nan, np.inf, -np.inf):
+        grid[1, 1] = bad
+        img = to_uint8_image(grid)
+        assert img[0, 0, 0] == 0 and img[1, 0, 0] == 255 and img[0, 1, 0] == 127
+        assert img[1, 1, 0] == 0
+        assert to_uint8_image(grid, vmin=0.0, vmax=4.0)[1, 1, 0] == 0
+    assert not to_uint8_image(np.full((2, 2), np.nan)).any()

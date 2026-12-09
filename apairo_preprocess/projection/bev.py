@@ -171,10 +171,18 @@ def to_uint8_image(
     physical value maps to a different pixel intensity from one frame to the
     next -- fine to eyeball a single grid, wrong for a dataset a model trains
     on (a given value must mean the same thing in every frame).
+
+    Cells that are not finite (a ``background=np.nan`` grid) are drawn black
+    and left out of the min/max.
     """
     grid = np.asarray(grid, dtype=np.float64)
-    lo = grid.min() if vmin is None else vmin
-    hi = grid.max() if vmax is None else vmax
-    norm = (grid - lo) / (hi - lo) if hi > lo else np.zeros_like(grid)
-    gray = np.clip(norm * 255.0, 0, 255).astype(np.uint8)
+    finite = np.isfinite(grid)  # NaN / inf cells (an empty-cell background) are black
+    if finite.any():
+        lo = grid[finite].min() if vmin is None else vmin
+        hi = grid[finite].max() if vmax is None else vmax
+    else:
+        lo = hi = 0.0
+    safe = np.where(finite, grid, lo)
+    norm = (safe - lo) / (hi - lo) if hi > lo else np.zeros_like(grid)
+    gray = np.where(finite, np.clip(norm * 255.0, 0, 255), 0).astype(np.uint8)
     return np.repeat(gray[:, :, None], 3, axis=2)
