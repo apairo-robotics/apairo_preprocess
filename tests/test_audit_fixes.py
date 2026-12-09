@@ -363,3 +363,20 @@ def test_timestamps_from_follows_a_custom_input_key(factory):
     proc = factory("my_key")
     assert proc.timestamps_from == "my_key"
     assert proc.timestamps_from in proc.input_keys
+
+
+def test_ransac_ground_is_not_a_wall():
+    """Friction F-18, cas concrets 2026-12-09."""
+    from apairo_preprocess import GroundSegmentationRANSAC
+
+    g = np.linspace(-2, 2, 40)
+    floor = np.array([[x, y, -0.5] for x in g for y in g])
+    wall = np.array([[x, 3.0, z] for x in np.linspace(-5, 5, 100) for z in np.linspace(-0.4, 2.0, 25)])
+    cloud = np.vstack([floor, wall]).astype(np.float32)
+    wall_high = cloud[:, 2] > -0.3
+    labels = GroundSegmentationRANSAC()(Sample(data={"voxelised": cloud}))
+    assert (labels[:1600] == 0).all() and (labels[wall_high] == 1).all()
+    # z-down sensor: the same scene flipped, with the axis declared
+    flipped = cloud * np.array([1, 1, -1], dtype=np.float32)
+    labels = GroundSegmentationRANSAC(up_axis=(0, 0, -1))(Sample(data={"voxelised": flipped}))
+    assert (labels[:1600] == 0).all() and (labels[wall_high] == 1).all()
