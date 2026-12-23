@@ -10,7 +10,7 @@ Preprocessing pipelines for [apairo](https://github.com/apairo-robotics/apairo) 
 pip install apairo-preprocess
 ```
 
-It brings `apairo` (≥ 0.11) and `apairo-transform` (≥ 0.3).
+It brings `apairo` (≥ 0.12) and `apairo-transform` (≥ 0.3).
 
 ### Optional dependencies
 

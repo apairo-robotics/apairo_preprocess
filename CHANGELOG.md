@@ -8,7 +8,7 @@
   `run_preprocess(reuse=True)` recomputes after any of them changes: a voxel
   size, label ids, a calibration or a trajectory were not seen, and the old
   output was kept. This takes an apairo whose recipe reads `get_config()`,
-  newer than 0.11.0. The first `reuse=True` run after the upgrade recomputes
+  0.12 or newer. The first `reuse=True` run after the upgrade recomputes
   every output once. A `near_exclusion_norm` that has no name to record (a
   lambda, a closure) recomputes at every run.
 
@@ -50,7 +50,7 @@ reproduction:
 
 ### Fixed
 
-- Requires `apairo>=0.11`. 0.3 and 0.4 declared `apairo>=0.9`, but the reset
+- Requires `apairo>=0.12`. 0.3 and 0.4 declared `apairo>=0.9`, but the reset
   of the odometry state between sequences relies on the
   `Preprocessor.start_sequence()` hook of apairo 0.11: with apairo 0.10,
   KISS-ICP and GICP carried the pose and the map of one sequence into the
