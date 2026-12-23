@@ -77,7 +77,7 @@ def test_invalid_radius():
 def test_output_dtype():
     xyz = np.array([[5.0, 5.0, 5.0]], dtype=np.float32)
     out = RemoveRobotPoints()(_sample(xyz))
-    assert out.dtype == np.float64
+    assert out.dtype == np.float32  # the scan's own dtype
 
 
 def test_output_preserves_extra_channels():
