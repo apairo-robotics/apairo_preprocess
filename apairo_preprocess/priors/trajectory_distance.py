@@ -34,15 +34,18 @@ from scipy.spatial import KDTree
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 
-class TrajectoryDistance(FramePreprocessor):
+class TrajectoryDistance(Configured, FramePreprocessor):
     """Per-voxel Euclidean distance to the nearest trajectory waypoint.
 
     For each frame, voxelised points are transformed to the world frame using
     the current pose, then queried against a KD-tree built from all trajectory
-    waypoints.
+    waypoints.  Waypoints that are not finite (the invalid scans of
+    :func:`~apairo_preprocess.reference_poses`) are left out; a point that is not
+    finite, or a scan whose pose is not, has a NaN distance.
 
     Args:
         trajectory:    (M, 3) array of robot positions in world frame.
@@ -71,11 +74,15 @@ class TrajectoryDistance(FramePreprocessor):
             raise ValueError(
                 f"trajectory must be (M, 3), got {traj.shape}"
             )
+        traj = traj[np.isfinite(traj).all(axis=1)]
+        if len(traj) == 0:
+            raise ValueError("trajectory has no finite waypoint")
         self._tree = KDTree(traj)
         self._voxelised_key = voxelised_key
         self._poses_key = poses_key
         self.input_keys = [voxelised_key, poses_key]
         self.sources = [voxelised_key, poses_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -91,7 +98,11 @@ class TrajectoryDistance(FramePreprocessor):
         n = len(pc)
         xyz_sensor = pc[:, :3]
         xyz_h = np.column_stack([xyz_sensor, np.ones(n)])
-        xyz_world = (pose @ xyz_h.T).T[:, :3]
+        with np.errstate(invalid="ignore"):
+            xyz_world = (pose @ xyz_h.T).T[:, :3]
 
-        dist, _ = self._tree.query(xyz_world)
-        return dist.astype(np.float32)
+        out = np.full(n, np.nan, dtype=np.float32)
+        finite = np.isfinite(xyz_world).all(axis=1)
+        if finite.any():
+            out[finite], _ = self._tree.query(xyz_world[finite])
+        return out

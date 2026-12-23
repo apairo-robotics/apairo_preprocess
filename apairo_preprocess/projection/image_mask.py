@@ -13,10 +13,9 @@ significantly behind the nearest return in their neighbourhood, so
 traversable ground behind an obstacle does not bleed onto the obstacle's
 pixels.
 
-This preprocessor reads two channels, both on the lidar clock.  On profiled
-synchronous datasets it runs via ``run_preprocess`` directly; on
-asynchronous datasets, run it over a ``synchronize()`` view and persist with
-``ChannelWriter`` (see ``examples/traversability_image_mask.py``).
+This preprocessor reads two channels, both on the lidar clock, so it runs
+via ``run_preprocess`` directly, on synchronous and asynchronous datasets
+alike.
 
 Typical usage::
 
@@ -34,9 +33,10 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
-class ImageMaskFromPointLabels(FramePreprocessor):
+class ImageMaskFromPointLabels(Configured, FramePreprocessor):
     """Paint per-point labels into an ``(H, W)`` uint8 mask.
 
     Output is ``(height, width)`` uint8: ``unknown_value`` where no point
@@ -132,7 +132,7 @@ class ImageMaskFromPointLabels(FramePreprocessor):
             cols_f = np.floor(uv[:, 0])
             rows_f = np.floor(uv[:, 1])
             valid = (
-                np.isfinite(cols_f) & np.isfinite(rows_f)
+                np.isfinite(uv[:, :3]).all(axis=1)
                 & (cols_f >= 0) & (cols_f < width)
                 & (rows_f >= 0) & (rows_f < height)
             )

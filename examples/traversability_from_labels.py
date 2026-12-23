@@ -5,9 +5,9 @@ writes a ``trav_label`` channel (uint8, one .npy per scan).
 
 Usage::
 
-    python examples/traversability_from_labels.py /data/Rellis-3D/00000
-    python examples/traversability_from_labels.py /data/sequences/00 --dataset semantic_kitti
-    python examples/traversability_from_labels.py /data/Rellis-3D/00000 --ids 1 3 10 --overwrite
+    python examples/traversability_from_labels.py /data/rellis
+    python examples/traversability_from_labels.py /data/semantic_kitti --dataset semantic_kitti
+    python examples/traversability_from_labels.py /data/rellis --ids 1 3 10 --overwrite
 """
 
 import argparse
@@ -31,7 +31,7 @@ DEFAULT_IDS = {
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("seq_dir", help="Sequence directory.")
+    p.add_argument("root", help="Dataset root (the folder that contains Rellis-3D/ or sequences/).")
     p.add_argument("--dataset", choices=DATASETS, default="rellis")
     p.add_argument("--ids", nargs="+", type=int, default=None,
                    help="Traversable class IDs. Overrides the dataset defaults.")
@@ -43,10 +43,10 @@ def main() -> None:
     dataset_cls = DATASETS[args.dataset]
 
     print(f"Dataset  : {dataset_cls.__name__}")
-    print(f"Sequence : {args.seq_dir}")
+    print(f"Sequence : {args.root}")
     print(f"IDs      : {preprocessor._trav_ids}")
 
-    dataset_cls.run_preprocess(preprocessor, args.seq_dir, overwrite=args.overwrite)
+    dataset_cls.run_preprocess(preprocessor, args.root, overwrite=args.overwrite)
     print(f"Done — channel '{preprocessor.output_key}' written.")
 
 

@@ -40,6 +40,7 @@ import numpy as np
 from apairo.core.config import CameraIntrinsics
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 def _distort_plumb_bob(x: np.ndarray, y: np.ndarray, d: np.ndarray) -> tuple:
@@ -50,6 +51,33 @@ def _distort_plumb_bob(x: np.ndarray, y: np.ndarray, d: np.ndarray) -> tuple:
     xd = x * radial + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x)
     yd = y * radial + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y
     return xd, yd
+
+
+def _distort_rational(x: np.ndarray, y: np.ndarray, d: np.ndarray) -> tuple:
+    """Apply the OpenCV rational model (8 coefficients) to normalized coords."""
+    k1, k2, p1, p2, k3, k4, k5, k6 = d
+    r2 = x * x + y * y
+    r4 = r2 * r2
+    r6 = r4 * r2
+    radial = (1.0 + k1 * r2 + k2 * r4 + k3 * r6) / (1.0 + k4 * r2 + k5 * r4 + k6 * r6)
+    xd = x * radial + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x)
+    yd = y * radial + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y
+    return xd, yd
+
+
+def _distort_equidistant(x: np.ndarray, y: np.ndarray, d: np.ndarray) -> tuple:
+    """Apply the OpenCV fisheye (equidistant) model to normalized coords."""
+    k1, k2, k3, k4 = d
+    r = np.hypot(x, y)
+    theta = np.arctan(r)
+    t2 = theta * theta
+    theta_d = theta * (1.0 + k1 * t2 + k2 * t2**2 + k3 * t2**3 + k4 * t2**4)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        scale = np.where(r > 1e-12, theta_d / r, 1.0)
+    return x * scale, y * scale
+
+
+_MODELS = ("pinhole", "plumb_bob", "rational_polynomial", "equidistant")
 
 
 def _monotonic_limit(d: np.ndarray) -> float:
@@ -68,7 +96,42 @@ def _monotonic_limit(d: np.ndarray) -> float:
     return min(positive) if positive else float("inf")
 
 
-class LidarCameraProjection(FramePreprocessor):
+def _grid_limit(radius_of) -> float:
+    """Squared normalized radius past which ``radius_of(r)`` stops growing.
+
+    Scans the rays up to 90 degrees off axis (``r = tan(theta)``) for the first
+    place where the distorted radius no longer increases, or is not finite:
+    beyond it a point is folded back onto the image. ``inf`` if none.
+    """
+    r = np.tan(np.linspace(0.0, np.pi / 2, 20001)[:-1])
+    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+        rd = radius_of(r)
+        bad = ~(np.diff(rd) > 0) | ~np.isfinite(rd[1:])
+    return float(r[1:][bad][0] ** 2) if bad.any() else float("inf")
+
+
+def _rational_limit(d: np.ndarray) -> float:
+    k1, k2, _, _, k3, k4, k5, k6 = d
+
+    def radius(r):
+        s = r * r
+        return r * (1 + k1 * s + k2 * s**2 + k3 * s**3) / (1 + k4 * s + k5 * s**2 + k6 * s**3)
+
+    return _grid_limit(radius)
+
+
+def _equidistant_limit(d: np.ndarray) -> float:
+    k1, k2, k3, k4 = d
+
+    def radius(r):
+        t = np.arctan(r)
+        t2 = t * t
+        return t * (1 + k1 * t2 + k2 * t2**2 + k3 * t2**3 + k4 * t2**4)
+
+    return _grid_limit(radius)
+
+
+class LidarCameraProjection(Configured, FramePreprocessor):
     """Per-point pixel coordinates of a lidar scan in a camera image.
 
     Output is ``(N, 3)`` float32, row-aligned with the input scan:
@@ -94,9 +157,22 @@ class LidarCameraProjection(FramePreprocessor):
         image_size:  ``(height, width)`` of the target image, in pixels.
                      Defaults to the ``CameraIntrinsics``' recorded size;
                      required when passing a bare K.
-        distortion:  Plumb-bob coefficients ``(k1, k2, p1, p2[, k3])``.
-                     Defaults to the ``CameraIntrinsics``' coefficients;
-                     ``None`` with a bare K means a rectified image.
+        distortion:  Distortion coefficients, in the OpenCV order of the
+                     model: ``(k1, k2, p1, p2[, k3[, k4, k5, k6]])`` for
+                     ``plumb_bob`` / ``rational_polynomial`` (8 values =
+                     the rational model), ``(k1, k2, k3, k4)`` for
+                     ``equidistant``.  Defaults to the ``CameraIntrinsics``'
+                     coefficients; ``None`` with a bare K means a rectified
+                     image.
+        distortion_model:  One of ``"pinhole"`` (no distortion, coefficients
+                     empty or all zero), ``"plumb_bob"``,
+                     ``"rational_polynomial"``, ``"equidistant"`` (OpenCV
+                     fisheye; without coefficients, all four are zero).
+                     Defaults to the ``CameraIntrinsics``' model.
+                     With a bare K the coefficients alone are ambiguous (four
+                     values may be plumb-bob without ``k3`` or fisheye), so the
+                     default is ``"plumb_bob"``: pass
+                     ``distortion_model="equidistant"`` for a fisheye lens.
         lidar_key:   Input channel for point cloud data.
         output_key:  Override the default output channel name ``"lidar_uv"``.
     """
@@ -112,15 +188,13 @@ class LidarCameraProjection(FramePreprocessor):
         extrinsics: np.ndarray,
         image_size: tuple[int, int] | None = None,
         distortion: np.ndarray | None = None,
+        distortion_model: str | None = None,
         lidar_key: str = "lidar",
         output_key: str | None = None,
     ) -> None:
         if isinstance(intrinsics, CameraIntrinsics):
-            if intrinsics.model != "plumb_bob" and len(intrinsics.distortion):
-                raise ValueError(
-                    f"only the plumb_bob distortion model is supported, "
-                    f"got {intrinsics.model!r}"
-                )
+            if distortion_model is None:
+                distortion_model = intrinsics.model
             if distortion is None and len(intrinsics.distortion):
                 distortion = intrinsics.distortion
             if image_size is None:
@@ -141,19 +215,54 @@ class LidarCameraProjection(FramePreprocessor):
         height, width = image_size
         if height <= 0 or width <= 0:
             raise ValueError(f"image_size must be positive, got {image_size}")
-        if distortion is not None:
-            d = np.asarray(distortion, dtype=np.float64).ravel()
-            if d.size == 4:
-                d = np.append(d, 0.0)  # k3 defaults to 0
-            if d.size != 5:
+        if distortion_model is None:
+            distortion_model = "plumb_bob"
+        d = (
+            None
+            if distortion is None
+            else np.asarray(distortion, dtype=np.float64).ravel()
+        )
+        if distortion_model == "equidistant" and (d is None or d.size == 0):
+            # Not rectified: the angle projection is there without coefficients.
+            d = np.zeros(4)
+        if d is None or not np.any(d != 0.0):
+            # no coefficient to apply: a rectified image, whatever the model's name
+            if distortion_model not in _MODELS:
+                distortion_model, d = "pinhole", None
+        elif distortion_model not in _MODELS:
+            raise ValueError(
+                f"unsupported distortion model {distortion_model!r}; "
+                f"supported: {', '.join(_MODELS)}"
+            )
+        if d is not None and distortion_model == "pinhole":
+            if np.any(d != 0.0):
+                raise ValueError("pinhole model takes no distortion coefficients")
+            d = None
+        self._distort = None
+        self._dist = None
+        self._r2_limit = float("inf")
+        if d is not None and d.size:
+            if distortion_model == "equidistant":
+                if d.size != 4:
+                    raise ValueError(
+                        f"equidistant distortion must be (k1, k2, k3, k4), got {d.size} values"
+                    )
+                self._distort = _distort_equidistant
+                self._r2_limit = _equidistant_limit(d)
+            elif d.size == 8:
+                self._distort = _distort_rational
+                self._r2_limit = _rational_limit(d)
+            elif d.size in (4, 5):
+                if d.size == 4:
+                    d = np.append(d, 0.0)  # k3 defaults to 0
+                self._distort = _distort_plumb_bob
+                self._r2_limit = _monotonic_limit(d)
+            else:
                 raise ValueError(
-                    f"distortion must be (k1, k2, p1, p2[, k3]), got {d.size} values"
+                    f"distortion must be (k1, k2, p1, p2[, k3[, k4, k5, k6]]), "
+                    f"got {d.size} values"
                 )
             self._dist = d
-            self._r2_limit = _monotonic_limit(d)
-        else:
-            self._dist = None
-            self._r2_limit = float("inf")
 
         self._K = K
         self._T = T
@@ -163,6 +272,7 @@ class LidarCameraProjection(FramePreprocessor):
 
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -189,7 +299,7 @@ class LidarCameraProjection(FramePreprocessor):
         x = cam[front, 0] / z[front]
         y = cam[front, 1] / z[front]
         if self._dist is not None:
-            x, y = _distort_plumb_bob(x, y, self._dist)
+            x, y = self._distort(x, y, self._dist)
 
         # The bound test runs on the float32 values actually returned: a u
         # just below the width in float64 can round up to exactly the width

@@ -7,8 +7,8 @@ class, …) to the point.  Output is row-aligned with the scan, so it loads as
 a per-point feature channel next to ``lidar``.
 
 Colouring the cloud with camera RGB and inspecting it in a 3-D viewer
-(projector, apairo_rr) is the standard visual check that extrinsics and
-intrinsics are right — miscalibration shows up immediately as colour bleeding
+(projector, or ``apairo_visu.rerun`` from ``apairo-visu[rerun]``) is the
+standard visual check that extrinsics and intrinsics are right — miscalibration shows up immediately as colour bleeding
 across object boundaries.
 
 This preprocessor reads **two** channels on different clocks (the projection
@@ -33,9 +33,10 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
-class PointFeaturesFromImage(FramePreprocessor):
+class PointFeaturesFromImage(Configured, FramePreprocessor):
     """Per-point image values sampled at each point's projected pixel.
 
     Output is ``(N, C)`` in the image's dtype, row-aligned with the scan
@@ -47,7 +48,8 @@ class PointFeaturesFromImage(FramePreprocessor):
         projection_key: Input channel with ``(N, 3)`` ``[u, v, depth]`` rows
                         from :class:`LidarCameraProjection`.
         image_key:      Input channel for the image, ``(H, W)`` or ``(H, W, C)``.
-        fill_value:     Value written for points with no valid projection.
+        fill_value:     Value written for points with no valid projection; the
+                        image's dtype must hold it.
         output_key:     Override the default output channel name
                         ``"point_features"``.
     """
@@ -86,9 +88,18 @@ class PointFeaturesFromImage(FramePreprocessor):
 
         n = len(uv)
         height, width, channels = img.shape
+        if img.dtype.kind in "iu":
+            info = np.iinfo(img.dtype)
+            fill = float(self._fill_value)
+            if not (fill.is_integer() and info.min <= fill <= info.max):
+                raise ValueError(
+                    f"fill_value={self._fill_value} does not fit the {img.dtype} "
+                    f"image; pass an integer from {info.min} to {info.max}, or "
+                    f"cast the image to float."
+                )
         out = np.full((n, channels), self._fill_value, dtype=img.dtype)
 
-        valid = np.isfinite(uv[:, 0])
+        valid = np.isfinite(uv[:, :2]).all(axis=1)
         # floor, not astype: truncation would send u in (-1, 0) to column 0,
         # and a negative index would silently wrap to the opposite edge.
         cols = np.floor(uv[valid, 0]).astype(np.intp)

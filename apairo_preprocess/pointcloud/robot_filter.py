@@ -26,16 +26,17 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 _Shape = Literal["box", "cylinder"]
 
 
-class RemoveRobotPoints(FramePreprocessor):
+class RemoveRobotPoints(Configured, FramePreprocessor):
     """Remove scan points that lie inside the robot's body volume.
 
     Points whose coordinates (in the sensor frame) fall inside the given
     geometric shape are discarded.  All other points and their extra channels
-    (intensity, ring, …) are preserved unchanged.
+    (intensity, ring, …) are preserved unchanged, in the dtype of the scan.
 
     Args:
         lidar_key:  Input channel for point cloud data.
@@ -91,15 +92,16 @@ class RemoveRobotPoints(FramePreprocessor):
 
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
     def __call__(self, sample: Sample) -> np.ndarray:
-        pc = np.asarray(sample.data[self._lidar_key], dtype=np.float64)
+        pc = np.asarray(sample.data[self._lidar_key])
         if pc.ndim != 2 or pc.shape[1] < 3:
             raise ValueError(f"Point cloud must be (N, D>=3), got {pc.shape}")
 
-        xyz = pc[:, :3]
+        xyz = pc[:, :3].astype(np.float64)
 
         if self._shape == "box":
             inside = (

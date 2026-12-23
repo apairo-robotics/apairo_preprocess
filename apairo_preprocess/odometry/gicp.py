@@ -22,6 +22,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 try:
     import open3d as o3d
@@ -30,7 +31,7 @@ except ImportError:
     _O3D_OK = False
 
 
-class GICPOdometry(FramePreprocessor):
+class GICPOdometry(Configured, FramePreprocessor):
     """Stateful scan-to-scan GICP → one (4, 4) world pose per frame.
 
     Uses Open3D Generalized ICP (point-to-plane).  Each call to
@@ -62,6 +63,7 @@ class GICPOdometry(FramePreprocessor):
         self._lidar_key = lidar_key
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
         if not _O3D_OK:

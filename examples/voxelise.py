@@ -15,10 +15,10 @@ Supported datasets: rellis, semantic_kitti.
 
 Usage::
 
-    python examples/voxelise.py /data/RELLIS/00000
-    python examples/voxelise.py /data/sequences/00 --dataset semantic_kitti \\
+    python examples/voxelise.py /data/rellis
+    python examples/voxelise.py /data/semantic_kitti --dataset semantic_kitti \\
         --voxel-size 0.1 --max-range 50.0 --label-aggregation max
-    python examples/voxelise.py /data/RELLIS/00000 --overwrite
+    python examples/voxelise.py /data/rellis --overwrite
 """
 
 import argparse
@@ -39,7 +39,7 @@ def main() -> None:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument("seq_dir", help="Sequence directory.")
+    p.add_argument("root", help="Dataset root (the folder that contains Rellis-3D/ or sequences/).")
     p.add_argument("--dataset", choices=DATASETS, default="rellis",
                    help="Dataset format (default: rellis).")
     p.add_argument("--lidar-key", default="lidar",
@@ -60,7 +60,7 @@ def main() -> None:
                    help="Recompute and overwrite existing output channels.")
     args = p.parse_args()
 
-    seq_dir = Path(args.seq_dir)
+    seq_dir = Path(args.root)
     dataset_cls = DATASETS[args.dataset]
 
     print(f"Dataset          : {dataset_cls.__name__}")

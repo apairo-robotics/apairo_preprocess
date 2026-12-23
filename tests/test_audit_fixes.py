@@ -309,3 +309,86 @@ def test_kissicp_start_sequence_resets_the_pose():
     np.testing.assert_allclose(
         proc(Sample(data={"lidar": _cloud(1)})), np.eye(4), atol=1e-9
     )
+
+
+def _flat_cloud_with_nan():
+    rng = np.random.default_rng(0)
+    xyz = np.column_stack([rng.uniform(-10, 10, (400, 2)), rng.normal(0, 0.01, 400)])
+    xyz[[0, 7]] = np.nan  # the first row too: that is what crashes CSF
+    return xyz
+
+
+def test_ransac_ground_never_labels_a_nan_point_as_ground():
+    """Review 2026-12-09: a NaN point had a NaN distance to the plane and got 0."""
+    labels = GroundSegmentationRANSAC()(Sample(data={"voxelised": _flat_cloud_with_nan()}))
+    assert labels[[0, 7]].tolist() == [1, 1]
+    assert (labels[1:7] == 0).all()
+
+
+def test_csf_ground_survives_a_nan_first_point():
+    """Review 2026-12-09: a NaN first point killed the interpreter (SIGSEGV)."""
+    pytest.importorskip("CSF")
+    from apairo_preprocess import GroundSegmentationCSF
+
+    xyz = _flat_cloud_with_nan()
+    labels = GroundSegmentationCSF()(Sample(data={"voxelised": xyz}))
+    assert labels.shape == (400,)
+    assert labels[[0, 7]].tolist() == [1, 1]
+    assert (labels[1:7] == 0).all()
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda k: __import__("apairo_preprocess").KissICPOdometry(lidar_key=k),
+        lambda k: pytest.importorskip("open3d") and __import__("apairo_preprocess").GICPOdometry(lidar_key=k),
+        lambda k: __import__("apairo_preprocess").VoxelisePointCloud(lidar_key=k),
+        lambda k: __import__("apairo_preprocess").VoxeliseCoords(lidar_key=k),
+        lambda k: __import__("apairo_preprocess").RemoveRobotPoints(lidar_key=k),
+        lambda k: __import__("apairo_preprocess").LidarCameraProjection(
+            np.eye(3), np.eye(4), image_size=(4, 4), lidar_key=k
+        ),
+        lambda k: __import__("apairo_preprocess").TrajectoryDistance(np.zeros((1, 3)), voxelised_key=k),
+        lambda k: __import__("apairo_preprocess").GroundHeightFromLabels("g", voxelised_key=k),
+        lambda k: __import__("apairo_preprocess").GroundSegmentationRANSAC(voxelised_key=k),
+        lambda k: __import__("apairo_preprocess").GroundSegmentationCSF(voxelised_key=k),
+        lambda k: __import__("apairo_preprocess").GroundSegmentationFromLabels(labels_key=k),
+        lambda k: __import__("apairo_preprocess").TraversabilityFromLabels(labels_key=k),
+        lambda k: __import__("apairo_preprocess").TraversabilityFromTrajectory(lidar_key=k),
+    ],
+)
+def test_timestamps_from_follows_a_custom_input_key(factory):
+    """Review 2026-12-09: ``timestamps_from`` stayed at the class default, a channel
+    that does not exist when the input key is renamed."""
+    proc = factory("my_key")
+    assert proc.timestamps_from == "my_key"
+    assert proc.timestamps_from in proc.input_keys
+
+
+def test_ransac_ground_is_not_a_wall():
+    """Friction F-18, cas concrets 2026-12-09."""
+    from apairo_preprocess import GroundSegmentationRANSAC
+
+    g = np.linspace(-2, 2, 40)
+    floor = np.array([[x, y, -0.5] for x in g for y in g])
+    wall = np.array([[x, 3.0, z] for x in np.linspace(-5, 5, 100) for z in np.linspace(-0.4, 2.0, 25)])
+    cloud = np.vstack([floor, wall]).astype(np.float32)
+    wall_high = cloud[:, 2] > 0.5
+    labels = GroundSegmentationRANSAC()(Sample(data={"voxelised": cloud}))
+    assert (labels[:1600] == 0).all() and (labels[wall_high] == 1).all()
+    # z-down sensor: the same scene flipped, with the axis declared
+    flipped = cloud * np.array([1, 1, -1], dtype=np.float32)
+    labels = GroundSegmentationRANSAC(up_axis=(0, 0, -1))(Sample(data={"voxelised": flipped}))
+    assert (labels[:1600] == 0).all() and (labels[wall_high] == 1).all()
+
+
+def test_ransac_warns_when_no_plane_is_within_max_angle():
+    """Review 2026-12-09, relecture: the median plane was returned in silence."""
+    from apairo_preprocess import GroundSegmentationRANSAC
+
+    g = np.linspace(-2, 2, 30)
+    floor = np.array([[x, 1.0, z] for x in g for z in g], dtype=np.float32)  # y-down frame
+    with pytest.warns(UserWarning, match="up_axis"):
+        GroundSegmentationRANSAC()(Sample(data={"voxelised": floor}))
+    labels = GroundSegmentationRANSAC(up_axis=(0, -1, 0))(Sample(data={"voxelised": floor}))
+    assert (labels == 0).all()

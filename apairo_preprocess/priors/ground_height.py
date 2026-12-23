@@ -9,15 +9,17 @@ from scipy.spatial import KDTree
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
-class GroundHeightFromLabels(FramePreprocessor):
+class GroundHeightFromLabels(Configured, FramePreprocessor):
     """Per-voxel height above ground from any binary ground segmentation.
 
     Takes the output of any ground segmentation preprocessor
     (``GroundSegmentationCSF``, ``GroundSegmentationRANSAC``,
     ``GroundSegmentationFromLabels``) and computes the signed height (m) of
-    each voxel above the nearest ground point in XY.
+    each voxel above the nearest ground point in XY.  A point that is not finite
+    has a NaN height.
 
     Args:
         ground_key:    Input channel for binary ground labels (0=ground,
@@ -43,6 +45,7 @@ class GroundHeightFromLabels(FramePreprocessor):
         self._voxelised_key = voxelised_key
         self.input_keys = [voxelised_key, ground_key]
         self.sources = [voxelised_key, ground_key]
+        self.timestamps_from = voxelised_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -51,12 +54,17 @@ class GroundHeightFromLabels(FramePreprocessor):
         labels = np.asarray(sample.data[self._ground_key])
         if len(xyz) == 0:
             return np.empty(0, dtype=np.float32)
-        ground_pts = xyz[labels == 0]
+        out = np.full(len(xyz), np.nan, dtype=np.float32)
+        finite = np.isfinite(xyz).all(axis=1)
+        if not finite.any():
+            return out
+        ground_pts = xyz[finite & (labels == 0)]
+        xyz = xyz[finite]
 
         if len(ground_pts) == 0:
-            z_ground = float(np.percentile(xyz[:, 2], 5))
-            return (xyz[:, 2] - z_ground).astype(np.float32)
-
-        tree = KDTree(ground_pts[:, :2])
-        _, nn = tree.query(xyz[:, :2])
-        return (xyz[:, 2] - ground_pts[nn, 2]).astype(np.float32)
+            z_ground = np.percentile(xyz[:, 2], 5)
+        else:
+            _, nn = KDTree(ground_pts[:, :2]).query(xyz[:, :2])
+            z_ground = ground_pts[nn, 2]
+        out[finite] = xyz[:, 2] - z_ground
+        return out

@@ -22,11 +22,12 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 _RELLIS_TRAVERSABLE_IDS: frozenset[int] = frozenset({1, 3, 10, 23, 31, 33})
 
 
-class TraversabilityFromLabels(FramePreprocessor):
+class TraversabilityFromLabels(Configured, FramePreprocessor):
     """Label each point traversable based on its semantic class ID.
 
     Args:
@@ -53,6 +54,7 @@ class TraversabilityFromLabels(FramePreprocessor):
         )
         self.input_keys = [labels_key]
         self.sources = [labels_key]
+        self.timestamps_from = labels_key
         if output_key is not None:
             self.output_key = output_key
 

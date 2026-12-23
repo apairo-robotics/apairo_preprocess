@@ -29,6 +29,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 _Reduction = Literal["centroid", "first", "random"]
 _LabelAggregation = Literal["majority", "max"]
@@ -43,7 +44,7 @@ def _filter_and_quantize(
 
     Returns:
         mask:          Boolean keep-mask (or None if no filtering was done).
-        unique_coords: Integer voxel coordinates, shape (n_voxels, 3) int32.
+        unique_coords: Integer voxel coordinates, shape (n_voxels, 3) int64.
         inverse:       Per-point voxel index array, shape (N_kept,).
         n_voxels:      Number of occupied voxels.
     """
@@ -58,15 +59,21 @@ def _filter_and_quantize(
         xyz = xyz[mask]
 
     if len(xyz) == 0:
-        empty_coords = np.empty((0, 3), dtype=np.int32)
+        empty_coords = np.empty((0, 3), dtype=np.int64)
         return mask, empty_coords, np.empty(0, dtype=np.int64), 0
 
-    coords = np.floor(xyz / voxel_size).astype(np.int32)
+    cells = np.floor(xyz / voxel_size)
+    if np.abs(cells).max() >= 2**62:
+        raise ValueError(
+            f"Points too far for voxel_size={voxel_size}: a voxel index would "
+            f"not fit in 64 bits. Use a larger voxel_size, or max_range."
+        )
+    coords = cells.astype(np.int64)
     unique_coords, inverse = np.unique(coords, axis=0, return_inverse=True)
     return mask, unique_coords, inverse, len(unique_coords)
 
 
-class VoxelisePointCloud(FramePreprocessor):
+class VoxelisePointCloud(Configured, FramePreprocessor):
     """Downsample a point cloud with a voxel grid.
 
     Each voxel retains exactly one point according to ``reduction``:
@@ -74,6 +81,8 @@ class VoxelisePointCloud(FramePreprocessor):
     * ``"centroid"`` — mean of all points falling in the voxel (all channels).
     * ``"first"``    — first point encountered (input order).
     * ``"random"``   — one uniformly random point per voxel.
+
+    The output has the float dtype of the scan (float64 for an integer scan).
 
     Args:
         lidar_key:   Input channel for point cloud data.
@@ -117,11 +126,16 @@ class VoxelisePointCloud(FramePreprocessor):
 
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
     def __call__(self, sample: Sample) -> np.ndarray:
-        pc = np.asarray(sample.data[self._lidar_key], dtype=np.float64)
+        pc = np.asarray(sample.data[self._lidar_key])
+        # Computed in float64, returned in the float dtype of the scan: the mean
+        # of float32 points rounded to float32 stays in their voxel.
+        dtype = pc.dtype if pc.dtype.kind == "f" else np.dtype(np.float64)
+        pc = pc.astype(np.float64)
         if pc.ndim != 2 or pc.shape[1] < 3:
             raise ValueError(f"Point cloud must be (N, D>=3), got {pc.shape}")
 
@@ -132,7 +146,7 @@ class VoxelisePointCloud(FramePreprocessor):
             pc = pc[mask]
 
         if n_voxels == 0:
-            return np.empty((0, pc.shape[1]), dtype=np.float64)
+            return np.empty((0, pc.shape[1]), dtype=dtype)
 
         if self._reduction == "centroid":
             out = np.zeros((n_voxels, pc.shape[1]), dtype=np.float64)
@@ -140,24 +154,24 @@ class VoxelisePointCloud(FramePreprocessor):
             np.add.at(out, inverse, pc)
             np.add.at(counts, inverse, 1)
             out /= counts[:, None]
-            return out
+            return out.astype(dtype)
 
         if self._reduction == "first":
             # The lowest input index of each voxel (a plain `out[inverse] = pc`
             # keeps the last point written, not the first).
             first = np.full(n_voxels, len(pc), dtype=np.int64)
             np.minimum.at(first, inverse, np.arange(len(pc)))
-            return pc[first]
+            return pc[first].astype(dtype)
 
         # random: shuffle so a random point ends up last (and thus selected)
         rng = np.random.default_rng(self.seed)
         chosen = np.empty(n_voxels, dtype=np.int64)
         perm = rng.permutation(len(pc))
         chosen[inverse[perm]] = perm
-        return pc[chosen]
+        return pc[chosen].astype(dtype)
 
 
-class VoxeliseLabels(FramePreprocessor):
+class VoxeliseLabels(Configured, FramePreprocessor):
     """Aggregate per-point semantic labels onto the same voxel grid.
 
     Must be run with the **same** ``voxel_size`` and ``max_range`` as
@@ -206,6 +220,7 @@ class VoxeliseLabels(FramePreprocessor):
 
         self.input_keys = [lidar_key, labels_key]
         self.sources = [lidar_key, labels_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -246,7 +261,7 @@ class VoxeliseLabels(FramePreprocessor):
         return out
 
 
-class VoxeliseCoords(FramePreprocessor):
+class VoxeliseCoords(Configured, FramePreprocessor):
     """Save integer voxel coordinates for each occupied cell.
 
     Produces an ``(N', 3)`` int32 array where row ``i`` is the quantised
@@ -289,6 +304,7 @@ class VoxeliseCoords(FramePreprocessor):
 
         self.input_keys = [lidar_key]
         self.sources = [lidar_key]
+        self.timestamps_from = lidar_key
         if output_key is not None:
             self.output_key = output_key
 
@@ -300,4 +316,12 @@ class VoxeliseCoords(FramePreprocessor):
         _, unique_coords, _, _ = _filter_and_quantize(
             xyz, self._voxel_size, self._max_range
         )
-        return unique_coords  # (N', 3) int32
+        info = np.iinfo(np.int32)
+        bad = ((unique_coords < info.min) | (unique_coords > info.max)).any(axis=1)
+        if bad.any():
+            raise ValueError(
+                f"{int(bad.sum())} voxel(s) have an index that does not fit int32 "
+                f"at voxel_size={self._voxel_size}; use a larger voxel_size, "
+                f"max_range, or a cloud in a local frame."
+            )
+        return unique_coords.astype(np.int32)  # (N', 3)
