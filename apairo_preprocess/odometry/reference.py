@@ -118,7 +118,8 @@ def reference_poses(
         rows: ``(M, >=7)`` rows ``[x, y, z, qx, qy, qz, qw, ...]``: the body's
             pose in the world frame. Extra columns (a twist) are ignored.
         row_times: ``(M,)`` row times, seconds. A row repeating the previous
-            time is dropped; a time going backwards is an error.
+            time, or without a finite time, is dropped; a time going backwards
+            is an error.
         scan_times: ``(N,)`` scan times, seconds.
         clock_offset: Added to the scan times before looking the poses up:
             the pose source's clock minus the lidar's, as measured once for
@@ -126,9 +127,10 @@ def reference_poses(
         extrinsic: ``(4, 4)`` pose of the sensor in the body frame, composed on
             the right (``T_world_sensor = T_world_body @ extrinsic``). ``None``
             when the sensor is the body frame.
-        max_gap: Largest time between the two rows bracketing a scan, seconds.
+        max_gap: Largest time between the two rows bracketing a scan, seconds,
+            inclusive up to the float64 rounding of the row times.
         max_speed: If given, :func:`pose_validity` is applied with it.
-        max_yaw_rate: Passed to :func:`pose_validity`.
+        max_yaw_rate: Same, with or without ``max_speed``.
         relative: Express every pose relative to the first valid one, in
             float64. Positions recorded in a global frame (UTM: ~1e6 m) keep
             their millimetres only this way once a consumer casts to float32.
@@ -148,7 +150,8 @@ def reference_poses(
         raise ValueError(f"{len(rows)} rows but {len(row_times)} row times")
     if max_gap <= 0:
         raise ValueError(f"max_gap must be positive, got {max_gap}")
-    rows, row_times = _increasing(rows[:, :7], row_times)
+    timed = np.isfinite(row_times)  # a row without a time is not on the clock
+    rows, row_times = _increasing(rows[timed, :7], row_times[timed])
     # A row is usable when its 7 values are finite and its quaternion is not null.
     usable = np.isfinite(rows).all(axis=1) & (np.linalg.norm(rows[:, 3:7], axis=1) > 0)
 
@@ -163,6 +166,9 @@ def reference_poses(
     exact = (hi < len(row_times)) & (
         row_times[np.minimum(hi, len(row_times) - 1)] == tq
     )
+    # Rows exactly max_gap apart: their difference is off by the rounding of the
+    # two times (4 float64 steps: 1e-6 s at an epoch time, 1e-14 s near zero).
+    tolerance = 4 * float(np.spacing(np.abs(row_times).max()))
     interp = Se3Interp()
     to4 = PoseTo4x4()
     for i in range(n):
@@ -175,7 +181,7 @@ def reference_poses(
             if j == 0 or j == len(row_times):
                 continue  # outside the recorded span: no extrapolation
             t0, t1 = row_times[j - 1], row_times[j]
-            if t1 - t0 > max_gap or not (usable[j - 1] and usable[j]):
+            if t1 - t0 > max_gap + tolerance or not (usable[j - 1] and usable[j]):
                 continue  # a gap, or an unusable row on either side
             pose7 = interp(tq[i], t0, rows[j - 1], t1, rows[j])
         poses[i] = to4(pose7)
@@ -186,9 +192,13 @@ def reference_poses(
         if extrinsic.shape != (4, 4):
             raise ValueError(f"extrinsic must be (4, 4), got {extrinsic.shape}")
         poses[valid] = poses[valid] @ extrinsic
-    if max_speed is not None:
+    if max_speed is not None or max_yaw_rate is not None:
         valid = pose_validity(
-            poses, scan_times, valid, max_speed=max_speed, max_yaw_rate=max_yaw_rate
+            poses,
+            scan_times,
+            valid,
+            max_speed=np.inf if max_speed is None else max_speed,
+            max_yaw_rate=max_yaw_rate,
         )
         poses[~valid] = np.nan
     if relative and valid.any():

@@ -111,6 +111,26 @@ class KissICPOdometry(Configured, FramePreprocessor):
         """
         self._kiss = KissICP(config=self._config)
 
+    def _timed_points(
+        self, xyz: np.ndarray, times: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The points that have a position and a time; refuse times that
+        cannot deskew."""
+        placed = np.isfinite(xyz).all(axis=1)
+        keep = placed & np.isfinite(times)
+        if placed.any() and (not keep.any() or np.ptp(times[keep]) == 0):
+            found = (
+                f"the single value {times[keep][0]}" if keep.any() else "no finite value"
+            )
+            raise ValueError(
+                f"deskew=True needs the time of each point, but "
+                f"time_column={self._time_column} of the {self._lidar_key!r} cloud "
+                f"holds {found}. Name the right column, store the times relative "
+                f"to the scan (float32 has a step of 128 s at an epoch time), or "
+                f"pass deskew=False."
+            )
+        return xyz[keep], times[keep]
+
     def __call__(self, sample: Sample) -> np.ndarray:
         pc = np.asarray(sample.data[self._lidar_key], dtype=np.float64)
         xyz = pc[:, :3]
@@ -121,7 +141,9 @@ class KissICPOdometry(Configured, FramePreprocessor):
                     f"time_column={self._time_column} is out of range: the "
                     f"{self._lidar_key!r} cloud has {pc.shape[1]} columns."
                 )
-            timestamps = pc[:, self._time_column]
+            # KISS-ICP scales the times to [0, 1] in native code, which aborts
+            # the interpreter on a NaN or on a scan that has no duration.
+            xyz, timestamps = self._timed_points(xyz, pc[:, self._time_column])
         else:
             timestamps = np.zeros(len(xyz))
         self._kiss.register_frame(xyz, timestamps)
