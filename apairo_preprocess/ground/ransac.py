@@ -145,9 +145,9 @@ class GroundSegmentationRANSAC(Configured, FramePreprocessor):
         if n_below > 0.1 * finite.sum() and n_below > 10 * n_above:
             warnings.warn(
                 f"{n_below} of {int(finite.sum())} points lie below the plane taken "
-                f"for the ground and {n_above} above it: it may be a ceiling. Crop "
-                "the cloud below the ceiling before the segmentation, or use "
-                "GroundSegmentationCSF on ground that is not flat.",
+                f"for the ground and {n_above} above it. Is it a ceiling? Crop the "
+                "cloud below it before the segmentation. Does the sensor's z axis "
+                "point down? Pass up_axis=(0, 0, -1).",
                 stacklevel=2,
             )
         # a point that is not finite is not ground

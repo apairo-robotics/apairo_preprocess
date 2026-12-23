@@ -27,8 +27,8 @@ reproduction:
 - `LidarCameraProjection` projects an `equidistant` camera without
   coefficients as a fisheye with four zeros, not as a pinhole.
 - `GroundSegmentationRANSAC` warns when almost the whole scene lies below the
-  plane it found, as with a ceiling denser than the floor. The labels are
-  unchanged.
+  plane it found, as with a ceiling denser than the floor or a z-down sensor without
+  `up_axis`. The labels are unchanged.
 - `VoxelisePointCloud`, `VoxeliseLabels` and `VoxeliseCoords` index voxels in
   int64: distant points with a small `voxel_size` no longer merge.
   `VoxeliseCoords` raises when an index does not fit its int32 output.
