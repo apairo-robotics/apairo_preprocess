@@ -33,9 +33,10 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
-class PointFeaturesFromImage(FramePreprocessor):
+class PointFeaturesFromImage(Configured, FramePreprocessor):
     """Per-point image values sampled at each point's projected pixel.
 
     Output is ``(N, C)`` in the image's dtype, row-aligned with the scan

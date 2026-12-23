@@ -33,9 +33,10 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
-class ImageMaskFromPointLabels(FramePreprocessor):
+class ImageMaskFromPointLabels(Configured, FramePreprocessor):
     """Paint per-point labels into an ``(H, W)`` uint8 mask.
 
     Output is ``(height, width)`` uint8: ``unknown_value`` where no point

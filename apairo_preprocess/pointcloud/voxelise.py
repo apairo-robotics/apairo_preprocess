@@ -29,6 +29,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 _Reduction = Literal["centroid", "first", "random"]
 _LabelAggregation = Literal["majority", "max"]
@@ -66,7 +67,7 @@ def _filter_and_quantize(
     return mask, unique_coords, inverse, len(unique_coords)
 
 
-class VoxelisePointCloud(FramePreprocessor):
+class VoxelisePointCloud(Configured, FramePreprocessor):
     """Downsample a point cloud with a voxel grid.
 
     Each voxel retains exactly one point according to ``reduction``:
@@ -158,7 +159,7 @@ class VoxelisePointCloud(FramePreprocessor):
         return pc[chosen]
 
 
-class VoxeliseLabels(FramePreprocessor):
+class VoxeliseLabels(Configured, FramePreprocessor):
     """Aggregate per-point semantic labels onto the same voxel grid.
 
     Must be run with the **same** ``voxel_size`` and ``max_range`` as
@@ -248,7 +249,7 @@ class VoxeliseLabels(FramePreprocessor):
         return out
 
 
-class VoxeliseCoords(FramePreprocessor):
+class VoxeliseCoords(Configured, FramePreprocessor):
     """Save integer voxel coordinates for each occupied cell.
 
     Produces an ``(N', 3)`` int32 array where row ``i`` is the quantised

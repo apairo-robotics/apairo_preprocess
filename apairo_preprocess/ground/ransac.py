@@ -9,6 +9,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 def _ransac_plane(
@@ -70,7 +71,7 @@ def _ransac_plane(
     return best_normal, best_d
 
 
-class GroundSegmentationRANSAC(FramePreprocessor):
+class GroundSegmentationRANSAC(Configured, FramePreprocessor):
     """Per-point ground/non-ground labels via RANSAC plane fitting.
 
     Fits a plane to the voxelised point cloud with RANSAC.  Points whose

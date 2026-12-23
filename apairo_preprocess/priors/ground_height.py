@@ -9,9 +9,10 @@ from scipy.spatial import KDTree
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
-class GroundHeightFromLabels(FramePreprocessor):
+class GroundHeightFromLabels(Configured, FramePreprocessor):
     """Per-voxel height above ground from any binary ground segmentation.
 
     Takes the output of any ground segmentation preprocessor

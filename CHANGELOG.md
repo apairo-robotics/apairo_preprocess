@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Every preprocessor has a `get_config()`, its constructor arguments, so that
+  `run_preprocess(reuse=True)` recomputes after any of them changes: a voxel
+  size, label ids, a calibration or a trajectory were not seen, and the old
+  output was kept. This takes an apairo whose recipe reads `get_config()`,
+  newer than 0.11.0. The first `reuse=True` run after the upgrade recomputes
+  every output once. A `near_exclusion_norm` that has no name to record (a
+  lambda, a closure) recomputes at every run.
+
 ## 0.4.1
 
 ### Fixed

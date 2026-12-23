@@ -26,11 +26,12 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 _Shape = Literal["box", "cylinder"]
 
 
-class RemoveRobotPoints(FramePreprocessor):
+class RemoveRobotPoints(Configured, FramePreprocessor):
     """Remove scan points that lie inside the robot's body volume.
 
     Points whose coordinates (in the sensor frame) fall inside the given

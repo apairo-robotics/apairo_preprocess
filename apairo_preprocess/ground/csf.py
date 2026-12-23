@@ -8,6 +8,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 def _run_csf(
@@ -46,7 +47,7 @@ def _run_csf(
     return list(ground_idx), list(non_ground_idx)
 
 
-class GroundSegmentationCSF(FramePreprocessor):
+class GroundSegmentationCSF(Configured, FramePreprocessor):
     """Per-point ground/non-ground labels via Cloth Simulation Filter.
 
     Runs CSF on the voxelised point cloud.  More accurate than RANSAC on

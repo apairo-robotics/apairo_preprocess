@@ -34,10 +34,11 @@ from scipy.spatial import KDTree
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 
-class TrajectoryDistance(FramePreprocessor):
+class TrajectoryDistance(Configured, FramePreprocessor):
     """Per-voxel Euclidean distance to the nearest trajectory waypoint.
 
     For each frame, voxelised points are transformed to the world frame using

@@ -30,6 +30,7 @@ from scipy.spatial import KDTree
 
 from apairo.core.preprocessor import SequencePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 from apairo_transform import RangeFilter
 
 class _OrderNorm:
@@ -46,7 +47,7 @@ class _OrderNorm:
         return f"_OrderNorm({self.order})"
 
 
-class TraversabilityFromTrajectory(SequencePreprocessor):
+class TraversabilityFromTrajectory(Configured, SequencePreprocessor):
     """Label each point traversable if it lies in the robot's forward footprint.
 
     Poses and point clouds are loaded from the dataset via ``input_keys``.

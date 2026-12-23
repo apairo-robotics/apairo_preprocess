@@ -28,6 +28,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 try:
     from kiss_icp.config import KISSConfig
@@ -37,7 +38,7 @@ except ImportError:
     _KISS_OK = False
 
 
-class KissICPOdometry(FramePreprocessor):
+class KissICPOdometry(Configured, FramePreprocessor):
     """Stateful KISS-ICP odometry → one (4, 4) world pose per frame.
 
     Each call to :meth:`process` registers the current scan and returns
@@ -86,7 +87,7 @@ class KissICPOdometry(FramePreprocessor):
                 "intensity, t) cloud. Name the column (time_column=); the "
                 "default will be removed in 0.5.",
                 FutureWarning,
-                stacklevel=2,
+                stacklevel=3,  # past the recording wrapper of Configured
             )
             time_column = 3
         if not _KISS_OK:

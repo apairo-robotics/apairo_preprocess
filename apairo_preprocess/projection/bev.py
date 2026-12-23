@@ -27,6 +27,7 @@ import numpy as np
 
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 def _grid_size(bounds, resolution) -> tuple[int, int]:
@@ -82,7 +83,7 @@ def _rasterise(points, values, *, bounds, resolution, reduce, background):
     return grid.reshape(h, w)
 
 
-class BEVRasterisation(FramePreprocessor):
+class BEVRasterisation(Configured, FramePreprocessor):
     """Per-point values splatted onto a top-down ``(H, W)`` grid.
 
     Output is float64, row-major with row 0 at ``ymax`` (north up) and

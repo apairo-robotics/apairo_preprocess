@@ -40,6 +40,7 @@ import numpy as np
 from apairo.core.config import CameraIntrinsics
 from apairo.core.preprocessor import FramePreprocessor
 from apairo.core.sample import Sample
+from apairo_preprocess._config import Configured
 
 
 def _distort_plumb_bob(x: np.ndarray, y: np.ndarray, d: np.ndarray) -> tuple:
@@ -130,7 +131,7 @@ def _equidistant_limit(d: np.ndarray) -> float:
     return _grid_limit(radius)
 
 
-class LidarCameraProjection(FramePreprocessor):
+class LidarCameraProjection(Configured, FramePreprocessor):
     """Per-point pixel coordinates of a lidar scan in a camera image.
 
     Output is ``(N, 3)`` float32, row-aligned with the input scan:
