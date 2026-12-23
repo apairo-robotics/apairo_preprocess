@@ -167,7 +167,8 @@ class LidarCameraProjection(Configured, FramePreprocessor):
         distortion_model:  One of ``"pinhole"`` (no distortion, coefficients
                      empty or all zero), ``"plumb_bob"``,
                      ``"rational_polynomial"``, ``"equidistant"`` (OpenCV
-                     fisheye).  Defaults to the ``CameraIntrinsics``' model.
+                     fisheye; without coefficients, all four are zero).
+                     Defaults to the ``CameraIntrinsics``' model.
                      With a bare K the coefficients alone are ambiguous (four
                      values may be plumb-bob without ``k3`` or fisheye), so the
                      default is ``"plumb_bob"``: pass
@@ -221,6 +222,9 @@ class LidarCameraProjection(Configured, FramePreprocessor):
             if distortion is None
             else np.asarray(distortion, dtype=np.float64).ravel()
         )
+        if distortion_model == "equidistant" and (d is None or d.size == 0):
+            # Not rectified: the angle projection is there without coefficients.
+            d = np.zeros(4)
         if d is None or not np.any(d != 0.0):
             # no coefficient to apply: a rectified image, whatever the model's name
             if distortion_model not in _MODELS:

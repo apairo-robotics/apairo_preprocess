@@ -49,13 +49,15 @@ def _rasterise(points, values, *, bounds, resolution, reduce, background):
 
     # The tiny offset keeps a point lying exactly on a cell edge in its cell:
     # 0.3 / 0.1 is 2.9999999999999996 in floating point.
+    finite = np.isfinite(xy).all(axis=1) & np.isfinite(vals)
+    xy = np.where(finite[:, None], xy, 0.0)
     col = np.floor((xy[:, 0] - xmin) / resolution + 1e-9).astype(np.int64)
     row = np.floor((ymax - xy[:, 1]) / resolution + 1e-9).astype(np.int64)
     inside = (
         (xy[:, 0] >= xmin) & (xy[:, 0] < xmax) & (xy[:, 1] > ymin) & (xy[:, 1] <= ymax)
         & (col >= 0) & (col < w) & (row >= 0) & (row < h)
         # A value that is not a number says nothing about its cell.
-        & np.isfinite(vals)
+        & finite
     )
     cell = row[inside] * w + col[inside]
     vals = vals[inside]

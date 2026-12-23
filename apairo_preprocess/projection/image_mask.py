@@ -132,7 +132,7 @@ class ImageMaskFromPointLabels(Configured, FramePreprocessor):
             cols_f = np.floor(uv[:, 0])
             rows_f = np.floor(uv[:, 1])
             valid = (
-                np.isfinite(cols_f) & np.isfinite(rows_f)
+                np.isfinite(uv[:, :3]).all(axis=1)
                 & (cols_f >= 0) & (cols_f < width)
                 & (rows_f >= 0) & (rows_f < height)
             )
