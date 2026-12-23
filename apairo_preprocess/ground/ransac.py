@@ -80,6 +80,11 @@ class GroundSegmentationRANSAC(Configured, FramePreprocessor):
 
     Output labels: **0 = ground, 1 = non-ground**.
 
+    The largest plane within ``max_angle`` of horizontal wins, so a ceiling
+    seen by more points than the floor is taken for the ground, with a warning:
+    crop it first. Ground that is a small part of the cloud (under about 10 %)
+    needs a larger ``n_iter`` to be drawn at all.
+
     Args:
         voxelised_key:     Input channel (voxelised point cloud, shape (N, D≥3)).
         n_iter:            Number of RANSAC iterations.  Default 200.
@@ -131,6 +136,19 @@ class GroundSegmentationRANSAC(Configured, FramePreprocessor):
             up_axis=self._up, max_angle=self._max_angle,
         )
         with np.errstate(invalid="ignore"):
-            dist = np.abs(xyz @ normal + d)
+            height = xyz @ normal + d
+        dist = np.abs(height)
+        n_below = int((height[finite] < -self._inlier_threshold).sum())
+        n_above = int((height[finite] > self._inlier_threshold).sum())
+        # The ground has the scene above it. Only a warning: over a bridge or
+        # past a crest, points below the right plane are normal.
+        if n_below > 0.1 * finite.sum() and n_below > 10 * n_above:
+            warnings.warn(
+                f"{n_below} of {int(finite.sum())} points lie below the plane taken "
+                f"for the ground and {n_above} above it: it may be a ceiling. Crop "
+                "the cloud below the ceiling before the segmentation, or use "
+                "GroundSegmentationCSF on ground that is not flat.",
+                stacklevel=2,
+            )
         # a point that is not finite is not ground
         return (~(finite & (dist <= self._inlier_threshold))).astype(np.uint8)
