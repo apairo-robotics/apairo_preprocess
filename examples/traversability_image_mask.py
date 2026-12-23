@@ -9,8 +9,8 @@ Composes four atomic preprocessors on a TartanDrive sequence:
   5. ``PointFeaturesFromImage``       uv + image     -> lidar_rgb   (--rgb)
 
 Step 5 colours the cloud with camera RGB — load ``lidar`` + ``lidar_rgb`` in a
-3-D viewer (projector, apairo_rr) to visually verify calibration and
-projection before trusting ``trav_mask``.
+3-D viewer (projector, or ``apairo_visu.rerun`` from ``apairo-visu[rerun]``) to
+visually verify calibration and projection before trusting ``trav_mask``.
 
 Steps 1 and 3 stream a single channel and run through ``run_preprocess``
 directly.  Steps 2, 4 and 5 need several channels per frame, which

@@ -10,7 +10,7 @@ Preprocessing pipelines for [apairo](https://github.com/apairo-robotics/apairo) 
 pip install apairo-preprocess
 ```
 
-It brings `apairo` (≥ 0.9) and `apairo-transform` (≥ 0.3).
+It brings `apairo` (≥ 0.11) and `apairo-transform` (≥ 0.3).
 
 ### Optional dependencies
 
@@ -41,8 +41,8 @@ composition, with fixed rules and no parameter to tune per sensor.
 | `pose_validity` | `(N,)` bool | physical bounds: top speed, turn rate |
 
 A scan gets a pose only when two rows bracket its time, at most `max_gap`
-apart; nothing is extrapolated; a step faster than `max_speed` invalidates
-both of its scans; an invalid scan's pose is NaN. The rows and the scans are on
+apart; nothing is extrapolated; a step faster than `max_speed` (or turning
+faster than `max_yaw_rate`) invalidates both of its scans; an invalid scan's pose is NaN. The rows and the scans are on
 two clocks, so the function is called directly and its outputs written with
 `apairo.ChannelWriter` (see the quickstart).
 
@@ -65,6 +65,9 @@ exists.
 ### Ground segmentation
 
 Binary ground/non-ground labels (0 = ground, 1 = non-ground). All three algorithms share the same label convention and can be compared directly.
+
+Indoors, a ceiling seen by more points than the floor is taken for the ground by
+`GroundSegmentationRANSAC`, which warns: crop the cloud below the ceiling first.
 
 | Class | Output channel | Method | Extra dep |
 |---|---|---|---|
@@ -286,10 +289,21 @@ TartanKittiDataset.run_preprocess(
 
 The calibration must hold the camera's intrinsics and its transform to the
 lidar (Rellis-3D ships none).  To sanity-check them first, colour the cloud
-with camera RGB and inspect it in a 3-D viewer (projector, apairo_rr): pass
-`--rgb` to
+with camera RGB and inspect it in a 3-D viewer (projector, or `apairo_visu.rerun`
+from `pip install "apairo-visu[rerun]"`): pass `--rgb` to
 [`examples/traversability_image_mask.py`](examples/traversability_image_mask.py),
-which runs `PointFeaturesFromImage` over a `synchronize()` view.
+which runs `PointFeaturesFromImage` over a `synchronize()` view and writes
+`lidar_rgb`, then:
+
+```python
+import apairo_visu.rerun as vr
+
+ds = TartanKittiDataset(seq, keys=["velodyne_0", "lidar_rgb"]).synchronize(reference="velodyne_0")
+vr.view(ds, pipelines=[
+    vr.Pipeline("RGB", point_key="velodyne_0", label_key=None,
+                colormap_fn=lambda pts, sample: sample.data["lidar_rgb"]),
+])
+```
 
 ---
 

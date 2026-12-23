@@ -11,7 +11,7 @@ preprocessors exactly as the dataset chain does:
 
 Writes two figures: a 4-panel overview of the pipeline stages, and the
 cloud-colored-from-image view — the visual calibration check to reproduce in
-projector / apairo_rr on real data.
+projector / apairo_visu.rerun (apairo-visu[rerun]) on real data.
 
 Requires matplotlib (not a package dependency)::
 
@@ -213,7 +213,7 @@ def main() -> None:
     v3 = valid & (point_rgb.sum(axis=1) > 0)
     ax.scatter(w_scan[v3, 0], w_scan[v3, 2], s=3, c=point_rgb[v3] / 255.0, rasterized=True)
     ax.set_title("PointFeaturesFromImage — cloud colored from the image (side view)\n"
-                 "the visual calibration check to run in projector / apairo_rr")
+                 "the visual calibration check to run in projector / apairo_visu.rerun")
     ax.set_xlabel("x (m)"); ax.set_ylabel("z (m)")
     ax.set_aspect("equal")
     fig2.tight_layout()

@@ -12,6 +12,40 @@
   every output once. A `near_exclusion_norm` that has no name to record (a
   lambda, a closure) recomputes at every run.
 
+Found by the review of 2026-12-23, each with a test built from its
+reproduction:
+
+- `KissICPOdometry(deskew=True)` no longer kills the interpreter on a time
+  column that holds a NaN or a single value: points without a position or a
+  time are left out, and a column with no duration raises a `ValueError`
+  naming it.
+- `reference_poses` accepts rows exactly `max_gap` apart whatever the rounding
+  of their times: with 10 Hz rows and the default 0.1 s, about 40 % of the
+  scans were invalid. `max_yaw_rate` applies without `max_speed` too. A row
+  without a finite time is dropped, alone, and no longer hides a clock going
+  backwards.
+- `LidarCameraProjection` projects an `equidistant` camera without
+  coefficients as a fisheye with four zeros, not as a pinhole.
+- `GroundSegmentationRANSAC` warns when almost the whole scene lies below the
+  plane it found, as with a ceiling denser than the floor. The labels are
+  unchanged.
+- `VoxelisePointCloud`, `VoxeliseLabels` and `VoxeliseCoords` index voxels in
+  int64: distant points with a small `voxel_size` no longer merge.
+  `VoxeliseCoords` raises when an index does not fit its int32 output.
+- `GroundHeightFromLabels` and `TrajectoryDistance` give NaN for a point that
+  is not finite (or a scan without a pose) instead of raising; waypoints that
+  are not finite are left out of the trajectory.
+- `ImageMaskFromPointLabels` leaves out a projection row with a NaN depth (it
+  emptied its occlusion bin) and `PointFeaturesFromImage` one with a NaN `v`
+  (it raised). `PointFeaturesFromImage` refuses a `fill_value` that an integer
+  image cannot hold: NaN was written as 0.
+
+### Changed
+
+- `VoxelisePointCloud` and `RemoveRobotPoints` keep a float32 scan in float32
+  instead of returning float64, and `RemoveRobotPoints` returns any scan in its
+  own dtype. An integer scan is still voxelised to float64.
+
 ## 0.4.1
 
 ### Fixed
